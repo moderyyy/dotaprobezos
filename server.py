@@ -302,13 +302,143 @@ def demo_matches(now: datetime) -> list[dict]:
     ]
 
 
+_steam_cache = {"at": 0.0, "games": []}
+_hero_names: dict[int, str] = {}
+
+
+def norm_name(value: str | None) -> str:
+    text = (value or "").lower().replace("team", " ").replace("esports", " ").replace("gaming", " ")
+    return "".join(char for char in text if char.isalnum())
+
+
+def same_team(team: dict, steam_name: str) -> bool:
+    other = norm_name(steam_name)
+    if len(other) < 3:
+        return False
+    keys = [norm_name(team.get("name")), norm_name(team.get("acronym"))]
+    keys = [key for key in keys if len(key) >= 3]
+    if other in keys:
+        return True
+    return any(len(key) >= 5 and (key in other or other in key) for key in keys)
+
+
+def steam_get(path: str, params: dict) -> dict:
+    query = urllib.parse.urlencode(params)
+    request = urllib.request.Request(
+        f"https://api.steampowered.com{path}?{query}",
+        headers={"Accept": "application/json", "User-Agent": "dotaprobezos/0.1"},
+    )
+    with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+        payload_json = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload_json, dict):
+        raise RuntimeError("Steam вернул не объект")
+    return payload_json
+
+
+def hero_names(token: str) -> dict[int, str]:
+    if _hero_names:
+        return _hero_names
+    try:
+        body = steam_get("/IEconDOTA2_570/GetHeroes/v1/", {"key": token, "language": "ru"})
+    except (urllib.error.URLError, RuntimeError, json.JSONDecodeError, TimeoutError):
+        return _hero_names
+    for hero in ((body.get("result") or {}).get("heroes") or []):
+        hero_id = hero.get("id")
+        name = hero.get("localized_name")
+        if isinstance(hero_id, int) and name:
+            _hero_names[hero_id] = name
+    return _hero_names
+
+
+def player_view(raw: dict, names: dict[int, str], heroes: dict[int, str]) -> dict:
+    account_id = raw.get("account_id")
+    hero_id = raw.get("hero_id")
+    return {
+        "name": names.get(account_id) or "",
+        "hero": heroes.get(hero_id) or "",
+        "kills": raw.get("kills"),
+        "deaths": raw.get("deaths"),
+        "assists": raw.get("assists"),
+        "net_worth": raw.get("net_worth"),
+        "level": raw.get("level"),
+        "gpm": raw.get("gold_per_min"),
+    }
+
+
+def side_view(raw: dict, team_name: str, names: dict[int, str], heroes: dict[int, str]) -> dict:
+    ordered = [player for player in raw.get("players") or [] if isinstance(player, dict)]
+    ordered.sort(key=lambda player: player.get("player_slot") if isinstance(player.get("player_slot"), int) else 0)
+    players = [player_view(player, names, heroes) for player in ordered]
+    return {"name": team_name, "score": raw.get("score"), "players": players}
+
+
+def board_view(game: dict, heroes: dict[int, str]) -> dict | None:
+    scoreboard = game.get("scoreboard")
+    if not isinstance(scoreboard, dict):
+        return None
+    names = {}
+    for player in game.get("players") or []:
+        if isinstance(player, dict) and player.get("account_id") is not None:
+            names[player["account_id"]] = player.get("name") or ""
+    radiant_name = ((game.get("radiant_team") or {}).get("team_name")) or "Свет"
+    dire_name = ((game.get("dire_team") or {}).get("team_name")) or "Тьма"
+    return {
+        "duration": scoreboard.get("duration"),
+        "roshan": scoreboard.get("roshan_respawn_timer"),
+        "radiant": side_view(scoreboard.get("radiant") or {}, radiant_name, names, heroes),
+        "dire": side_view(scoreboard.get("dire") or {}, dire_name, names, heroes),
+    }
+
+
+def live_games(token: str) -> list[dict]:
+    now = time.time()
+    if now - _steam_cache["at"] < 12:
+        return _steam_cache["games"]
+    try:
+        body = steam_get("/IDOTA2Match_570/GetLiveLeagueGames/v0001/", {"key": token})
+        games = ((body.get("result") or {}).get("games") or [])
+        if not isinstance(games, list):
+            games = []
+    except (urllib.error.URLError, RuntimeError, json.JSONDecodeError, TimeoutError):
+        games = []
+    _steam_cache.update(at=now, games=games)
+    return games
+
+
+def matching_board(match: dict, games: list[dict], heroes: dict[int, str]) -> dict | None:
+    teams = match.get("teams") or []
+    if len(teams) < 2:
+        return None
+    for game in games:
+        radiant = ((game.get("radiant_team") or {}).get("team_name")) or ""
+        dire = ((game.get("dire_team") or {}).get("team_name")) or ""
+        left, right = teams[0], teams[1]
+        paired = (same_team(left, radiant) and same_team(right, dire)) or (
+            same_team(left, dire) and same_team(right, radiant)
+        )
+        if paired:
+            return board_view(game, heroes)
+    return None
+
+
+def attach_live(matches: list[dict]) -> None:
+    token = os.environ.get("STEAM_API_KEY", "").strip()
+    games = live_games(token) if token else []
+    heroes = hero_names(token) if token else {}
+    for match in matches:
+        match["live"] = matching_board(match, games, heroes) if games else None
+
+
 def payload() -> tuple[int, dict]:
     now = time.time()
     if _cache["matches"] is not None and now - _cache["at"] < CACHE_TTL:
+        matches = _cache["matches"]
+        if _cache["source"] != "error":
+            attach_live(matches)
         return 200, {
             "source": _cache["source"],
             "error": _cache["error"],
-            "matches": _cache["matches"],
+            "matches": matches,
         }
 
     token = os.environ.get("PANDASCORE_TOKEN", "").strip()
@@ -330,7 +460,10 @@ def payload() -> tuple[int, dict]:
             status = 502
 
     _cache.update(at=now, matches=matches, source=source, error=error)
-    return status, {"source": source, "error": error, "matches": matches}
+    body = {"source": source, "error": error, "matches": matches}
+    if status == 200:
+        attach_live(matches)
+    return status, body
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -380,6 +513,8 @@ def main() -> None:
     print(f"dotaprobezos: http://{host}:{port}")
     if not os.environ.get("PANDASCORE_TOKEN", "").strip():
         print("Ключа нет — на экране примеры. Добавь PANDASCORE_TOKEN в .env")
+    if not os.environ.get("STEAM_API_KEY", "").strip():
+        print("Нет STEAM_API_KEY — живого табло не будет")
     server.serve_forever()
 
 

@@ -507,6 +507,54 @@ button {
   text-align: right;
 }
 
+.board {
+  margin-top: 16px;
+}
+
+.board-side + .board-side {
+  margin-top: 12px;
+}
+
+.board-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+
+.player {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.player-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.player-hero {
+  font-weight: 700;
+}
+
+.player-name,
+.player-kda,
+.player-gold {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.player-gold {
+  min-width: 3.2em;
+  text-align: right;
+}
+
 .streams {
   display: flex;
   flex-direction: column;

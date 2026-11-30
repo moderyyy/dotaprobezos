@@ -351,6 +351,8 @@ function openMatch(match) {
   sheetBody.append(title, meta);
   const maps = mapList(match);
   if (maps) sheetBody.append(maps);
+  const board = liveBoard(match);
+  if (board) sheetBody.append(board);
 
   if (match.streams.length) {
     const links = el("div", "streams");
@@ -371,6 +373,48 @@ function openMatch(match) {
 
   sheetEl.hidden = false;
   document.body.style.overflow = "hidden";
+}
+
+function gold(value) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "";
+  if (amount >= 1000) {
+    const compact = (amount / 1000).toFixed(1).replace(".0", "");
+    return `${compact}k`;
+  }
+  return String(amount);
+}
+
+function playerLine(player) {
+  const row = el("div", "player");
+  const who = el("div", "player-who");
+  who.append(el("span", "player-hero", player.hero || "Герой не выбран"));
+  if (player.name) who.append(el("span", "player-name", player.name));
+  const kda = [player.kills, player.deaths, player.assists].map((part) => part ?? 0).join("/");
+  row.append(who, el("span", "player-kda", kda), el("span", "player-gold", gold(player.net_worth)));
+  return row;
+}
+
+function boardSide(side) {
+  const block = el("section", "board-side");
+  const title = el("p", "board-title");
+  title.append(el("span", null, side.name || "Команда"), el("span", null, side.score == null ? "" : String(side.score)));
+  block.append(title);
+  for (const player of side.players || []) block.append(playerLine(player));
+  return block;
+}
+
+function liveBoard(match) {
+  const live = match.live;
+  if (!live) return null;
+  const block = el("div", "board");
+  const bits = ["Табло из игры"];
+  const clock = formatLength(live.duration);
+  if (clock) bits.push(clock);
+  if (live.roshan) bits.push(`Рошан ${formatLength(live.roshan)}`);
+  block.append(el("p", "maps-label", bits.join(" · ")));
+  block.append(boardSide(live.radiant), boardSide(live.dire));
+  return block;
 }
 
 function formatLength(seconds) {

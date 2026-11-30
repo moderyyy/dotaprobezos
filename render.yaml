@@ -8,3 +8,5 @@ services:
     envVars:
       - key: PANDASCORE_TOKEN
         sync: false
+      - key: STEAM_API_KEY
+        sync: false
