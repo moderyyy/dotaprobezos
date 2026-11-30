@@ -12,7 +12,7 @@ function applyTheme(theme) {
   tg?.setBackgroundColor?.(THEME_COLOR[next]);
   const button = document.querySelector("#theme");
   if (button) {
-    button.textContent = next === "dark" ? "Светлая" : "Тёмная";
+    button.setAttribute("aria-label", next === "dark" ? "Светлая тема" : "Тёмная тема");
     button.setAttribute("aria-pressed", next === "light" ? "true" : "false");
   }
 }
@@ -419,7 +419,14 @@ todayLabel.textContent = `${dayFmt.format(new Date())} · МСК`;
 document.querySelectorAll(".tab").forEach((tab) => {
   tab.addEventListener("click", () => setScope(tab.dataset.scope));
 });
-document.querySelector("#refresh").addEventListener("click", load);
+document.querySelector("#refresh").addEventListener("click", () => {
+  const button = document.querySelector("#refresh");
+  button.classList.remove("is-busy");
+  void button.offsetWidth;
+  button.classList.add("is-busy");
+  button.addEventListener("animationend", () => button.classList.remove("is-busy"), { once: true });
+  load();
+});
 document.querySelector("#theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   localStorage.setItem(THEME_KEY, next);
