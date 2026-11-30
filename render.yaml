@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: dotaprobezos
+    runtime: python
+    plan: free
+    buildCommand: "true"
+    startCommand: python server.py
+    envVars:
+      - key: PANDASCORE_TOKEN
+        sync: false

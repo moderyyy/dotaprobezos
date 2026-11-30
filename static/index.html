@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#07080c" />
+    <title>dotaprobezos</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2307080c' width='32' height='32' rx='8'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23ff4d3a'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div class="brand-row">
+          <div>
+            <p class="brand">dotaprobezos</p>
+            <p class="date" id="today-label"></p>
+          </div>
+          <button class="refresh" id="refresh" type="button">Обновить</button>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Когда">
+          <button class="tab is-on" type="button" role="tab" aria-selected="true" data-scope="running">
+            Сейчас
+          </button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-scope="today">
+            Сегодня
+          </button>
+          <button class="tab" type="button" role="tab" aria-selected="false" data-scope="upcoming">
+            Скоро
+          </button>
+        </div>
+      </header>
+
+      <p class="banner" id="banner" hidden></p>
+      <main id="list" class="list"></main>
+    </div>
+
+    <div class="sheet" id="sheet" hidden>
+      <div class="sheet-backdrop" id="sheet-backdrop"></div>
+      <section class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <button class="sheet-close" id="sheet-close" type="button">Закрыть</button>
+        <div id="sheet-body"></div>
+      </section>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

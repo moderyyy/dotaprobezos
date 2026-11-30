@@ -1,0 +1,356 @@
+const tg = window.Telegram?.WebApp;
+
+if (tg) {
+  tg.ready();
+  tg.expand();
+  tg.setHeaderColor?.("#07080c");
+  tg.setBackgroundColor?.("#07080c");
+  tg.disableVerticalSwipes?.();
+}
+
+const TZ = "Europe/Moscow";
+const listEl = document.querySelector("#list");
+const bannerEl = document.querySelector("#banner");
+const sheetEl = document.querySelector("#sheet");
+const sheetBody = document.querySelector("#sheet-body");
+const todayLabel = document.querySelector("#today-label");
+
+const state = {
+  matches: [],
+  source: "demo",
+  error: null,
+  scope: "running",
+};
+
+const timeFmt = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const dayFmt = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: TZ,
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
+
+const shortDayFmt = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: TZ,
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function dayKey(iso) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
+}
+
+function todayKey() {
+  return dayKey(new Date().toISOString());
+}
+
+function hue(name) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 33 + char.charCodeAt(0)) % 360;
+  return hash;
+}
+
+function formatTime(iso) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return timeFmt.format(date);
+}
+
+function crest(team) {
+  if (team.logo) {
+    const img = el("img", "crest-img");
+    img.alt = "";
+    img.src = team.logo;
+    img.addEventListener("error", () => {
+      img.replaceWith(initials(team));
+    });
+    return img;
+  }
+  return initials(team);
+}
+
+function initials(team) {
+  const node = el("span", "crest", (team.acronym || team.name || "?").slice(0, 3));
+  const color = hue(team.name || "?");
+  node.style.background = `linear-gradient(145deg, hsl(${color} 62% 62%), hsl(${(color + 28) % 360} 48% 42%))`;
+  return node;
+}
+
+function statusWord(match) {
+  if (match.status === "postponed") return "перенесён";
+  if (match.status === "finished") return "сыгран";
+  if (match.status === "running") return "сейчас";
+  return "ожидается";
+}
+
+function metaLine(match) {
+  const bits = [match.tournament];
+  if (match.stage) bits.push(match.stage);
+  bits.push(`BO${match.bo}`);
+  if (match.status === "running" && match.map) bits.push(`карта ${match.map}`);
+  if (match.status === "postponed") bits.push("перенесён");
+  return bits.join(" · ");
+}
+
+function matchButton(match) {
+  const button = el("button", "match" + (match.status === "running" ? " is-live" : ""));
+  button.type = "button";
+  button.addEventListener("click", () => openMatch(match));
+
+  const when = el("div", "when");
+  if (match.status === "running") {
+    const pill = el("span", "live-pill");
+    pill.append(el("i"), document.createTextNode("LIVE"));
+    when.append(pill);
+  } else if (match.status === "finished") {
+    when.append(el("span", "time", formatTime(match.scheduled_at)));
+    when.append(el("span", "ended", "конец"));
+  } else if (match.status === "postponed") {
+    when.append(el("span", "ended", "позже"));
+  } else {
+    when.append(el("span", "time", formatTime(match.scheduled_at)));
+  }
+
+  const teams = el("div", "teams");
+  for (const team of match.teams) {
+    const row = el("div", "team");
+    row.append(crest(team));
+    row.append(el("span", "team-name", team.name));
+    const showScore = match.status === "running" || match.status === "finished";
+    row.append(el("span", "score", showScore && team.score != null ? String(team.score) : ""));
+    teams.append(row);
+  }
+  teams.append(el("p", "meta", metaLine(match)));
+
+  button.append(when, teams);
+  return button;
+}
+
+function group(title, matches) {
+  const block = document.createDocumentFragment();
+  if (title) block.append(el("p", "group-label", title));
+  for (const match of matches) block.append(matchButton(match));
+  return block;
+}
+
+function sorted(matches) {
+  return [...matches].sort(
+    (a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at),
+  );
+}
+
+function visibleMatches() {
+  const today = todayKey();
+  const usable = state.matches.filter((match) => match.status !== "canceled");
+  if (state.scope === "running") {
+    return usable.filter((match) => match.status === "running");
+  }
+  if (state.scope === "today") {
+    return sorted(usable.filter((match) => dayKey(match.scheduled_at) === today));
+  }
+  return sorted(
+    usable.filter(
+      (match) =>
+        dayKey(match.scheduled_at) > today &&
+        (match.status === "not_started" || match.status === "postponed"),
+    ),
+  );
+}
+
+function renderEmpty(matches) {
+  const box = el("div", "empty");
+  if (state.error) {
+    box.append(el("strong", null, "Расписание не загрузилось"));
+    box.append(document.createTextNode(state.error));
+    listEl.append(box);
+    return;
+  }
+  if (state.scope === "running") {
+    const next = sorted(
+      state.matches.filter((match) => match.status === "not_started"),
+    )[0];
+    box.append(el("strong", null, "Сейчас тишина"));
+    box.append(
+      document.createTextNode(
+        next
+          ? `Ближайший матч в ${formatTime(next.scheduled_at)} МСК.`
+          : "Ближайших матчей в ленте нет.",
+      ),
+    );
+    if (next) {
+      const jump = el("button", null, "Открыть сегодня");
+      jump.type = "button";
+      jump.addEventListener("click", () => setScope("today"));
+      box.append(jump);
+    }
+    listEl.append(box);
+    return;
+  }
+  box.append(el("strong", null, "Пусто"));
+  box.append(
+    document.createTextNode(
+      state.scope === "today"
+        ? "На сегодня матчей нет."
+        : "Дальше по расписанию пока пусто.",
+    ),
+  );
+  listEl.append(box);
+}
+
+function render() {
+  listEl.replaceChildren();
+  const matches = visibleMatches();
+  if (!matches.length) {
+    renderEmpty(matches);
+    return;
+  }
+
+  if (state.scope === "today") {
+    const live = matches.filter((match) => match.status === "running");
+    const ahead = matches.filter((match) => match.status === "not_started" || match.status === "postponed");
+    const done = matches.filter((match) => match.status === "finished");
+    if (live.length) listEl.append(group("Сейчас", live));
+    if (ahead.length) listEl.append(group("Дальше сегодня", ahead));
+    if (done.length) listEl.append(group("Уже сыграли", done));
+    return;
+  }
+
+  if (state.scope === "upcoming") {
+    const buckets = new Map();
+    for (const match of matches) {
+      const key = dayKey(match.scheduled_at);
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(match);
+    }
+    for (const [, items] of buckets) {
+      const label = shortDayFmt.format(new Date(items[0].scheduled_at));
+      listEl.append(group(label, items));
+    }
+    return;
+  }
+
+  listEl.append(group(null, matches));
+}
+
+function openMatch(match) {
+  sheetBody.replaceChildren();
+  const kicker = el("p", "sheet-kicker", statusWord(match));
+  const face = el("div", "faceoff");
+  const [left, right] = match.teams;
+  face.append(side(left), el("div", "series", seriesScore(match)), side(right));
+  const meta = el("p", "sheet-meta");
+  meta.textContent = `${metaLine(match)}. ${formatTime(match.scheduled_at)} МСК.`;
+  sheetBody.append(kicker, face);
+  const title = el("h2");
+  title.id = "sheet-title";
+  title.hidden = true;
+  title.textContent = `${left.name} против ${right.name}`;
+  sheetBody.append(title, meta);
+
+  if (match.streams.length) {
+    const links = el("div", "streams");
+    for (const stream of match.streams) {
+      const link = el("a", null, stream.language === "ru" ? "Смотреть трансляцию" : "Открыть трансляцию");
+      link.href = stream.url;
+      link.addEventListener("click", (event) => {
+        if (!tg?.openLink) return;
+        event.preventDefault();
+        tg.openLink(stream.url);
+      });
+      links.append(link);
+    }
+    sheetBody.append(links);
+  } else {
+    sheetBody.append(el("p", "hint", "Ссылка на трансляцию появится ближе к матчу."));
+  }
+
+  sheetEl.hidden = false;
+  document.body.style.overflow = "hidden";
+}
+
+function side(team) {
+  const node = el("div", "side");
+  node.append(crest(team), el("div", "side-name", team.name));
+  return node;
+}
+
+function seriesScore(match) {
+  const show = match.status === "running" || match.status === "finished";
+  if (!show) return "–";
+  const [left, right] = match.teams;
+  return `${left.score ?? 0}:${right.score ?? 0}`;
+}
+
+function closeSheet() {
+  sheetEl.hidden = true;
+  document.body.style.overflow = "";
+}
+
+function setScope(scope) {
+  state.scope = scope;
+  for (const tab of document.querySelectorAll(".tab")) {
+    const on = tab.dataset.scope === scope;
+    tab.classList.toggle("is-on", on);
+    tab.setAttribute("aria-selected", on ? "true" : "false");
+  }
+  closeSheet();
+  render();
+}
+
+function showBanner() {
+  if (state.source === "demo") {
+    bannerEl.hidden = false;
+    bannerEl.textContent =
+      "Пока примеры. Создай файл .env, вставь туда PANDASCORE_TOKEN и перезапусти сервер — подтянутся настоящие матчи.";
+    return;
+  }
+  bannerEl.hidden = true;
+}
+
+async function load() {
+  listEl.replaceChildren(el("div", "skeleton"), el("div", "skeleton"), el("div", "skeleton"));
+  try {
+    const response = await fetch("/api/matches");
+    const body = await response.json();
+    state.matches = body.matches || [];
+    state.source = body.source || "error";
+    state.error = body.error || (response.ok ? null : "Не получилось получить расписание");
+  } catch (error) {
+    state.matches = [];
+    state.source = "error";
+    state.error = "Сервер не ответил. Проверь, что python3 server.py запущен.";
+  }
+  showBanner();
+  render();
+}
+
+todayLabel.textContent = `${dayFmt.format(new Date())} · МСК`;
+
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", () => setScope(tab.dataset.scope));
+});
+document.querySelector("#refresh").addEventListener("click", load);
+document.querySelector("#sheet-close").addEventListener("click", closeSheet);
+document.querySelector("#sheet-backdrop").addEventListener("click", closeSheet);
+
+load();

@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Расписание Dota 2 для Telegram Mini App.
+
+Ключ PandaScore читается из .env и остаётся на сервере.
+Без ключа отдаются примеры, чтобы страницу можно было открыть сразу.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import ssl
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+HOST = "127.0.0.1"
+PORT = 8787
+MOSCOW = timezone(timedelta(hours=3))
+CACHE_TTL = 30
+_cache = {"at": 0.0, "matches": None, "source": None, "error": None}
+
+
+def build_ssl_context() -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    system_bundle = Path("/etc/ssl/cert.pem")
+    if not context.get_ca_certs() and system_bundle.is_file():
+        context.load_verify_locations(system_bundle)
+    return context
+
+
+SSL_CONTEXT = build_ssl_context()
+
+
+def load_env() -> None:
+    path = ROOT / ".env"
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def competition(match: dict) -> tuple[str, str | None]:
+    league = (match.get("league") or {}).get("name") or ""
+    serie = (match.get("serie") or {}).get("full_name") or (match.get("serie") or {}).get("name") or ""
+    tournament = (match.get("tournament") or {}).get("name") or ""
+    title = serie or league or tournament or "Турнир"
+    stage = tournament if tournament and tournament not in title else None
+    return title, stage
+
+
+def team_view(entry: dict | None, results: list) -> dict:
+    opponent = (entry or {}).get("opponent") or {}
+    if not opponent:
+        return {"name": "TBD", "acronym": "TBD", "logo": None, "score": None}
+    team_id = opponent.get("id")
+    score = None
+    for result in results or []:
+        if result.get("team_id") == team_id:
+            score = result.get("score")
+    name = opponent.get("name") or "TBD"
+    acronym = opponent.get("acronym") or name[:3].upper()
+    return {
+        "name": name,
+        "acronym": acronym,
+        "logo": opponent.get("image_url"),
+        "score": score,
+    }
+
+
+def streams_view(match: dict) -> list[dict]:
+    streams = []
+    for item in match.get("streams_list") or []:
+        url = item.get("raw_url") or item.get("embed_url")
+        if not url:
+            continue
+        streams.append({"url": url, "language": item.get("language") or ""})
+    return streams
+
+
+def map_number(match: dict) -> int | None:
+    for game in match.get("games") or []:
+        if game.get("status") == "running":
+            position = game.get("position")
+            return position if isinstance(position, int) else None
+    return None
+
+
+def normalize(match: dict) -> dict:
+    title, stage = competition(match)
+    results = match.get("results") or []
+    opponents = match.get("opponents") or []
+    while len(opponents) < 2:
+        opponents.append(None)
+    when = match.get("scheduled_at") or match.get("begin_at")
+    return {
+        "id": match.get("id"),
+        "status": match.get("status") or "not_started",
+        "scheduled_at": when,
+        "bo": match.get("number_of_games") or 1,
+        "tournament": title,
+        "stage": stage,
+        "map": map_number(match),
+        "teams": [team_view(opponents[0], results), team_view(opponents[1], results)],
+        "streams": streams_view(match),
+    }
+
+
+def fetch_list(token: str, path: str, params: dict) -> list:
+    query = urllib.parse.urlencode(params)
+    url = f"https://api.pandascore.co{path}?{query}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "dotaprobezos/0.1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        body = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"PandaScore ответил {error.code}: {body[:180]}") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"Нет связи с PandaScore: {error.reason}") from error
+    if isinstance(payload, dict):
+        message = payload.get("error") or payload.get("message") or "неожиданный ответ"
+        raise RuntimeError(str(message))
+    if not isinstance(payload, list):
+        raise RuntimeError("PandaScore вернул не список матчей")
+    return payload
+
+
+def load_live(token: str) -> list[dict]:
+    running = fetch_list(token, "/dota2/matches/running", {"per_page": 50})
+    upcoming = fetch_list(
+        token,
+        "/dota2/matches/upcoming",
+        {"per_page": 50, "sort": "scheduled_at"},
+    )
+    past = fetch_list(
+        token,
+        "/dota2/matches/past",
+        {"per_page": 50, "sort": "-scheduled_at"},
+    )
+    by_id = {}
+    for match in past + upcoming + running:
+        if isinstance(match, dict) and match.get("id") is not None:
+            by_id[match["id"]] = match
+    return [normalize(match) for match in by_id.values()]
+
+
+def demo_matches(now: datetime) -> list[dict]:
+    def at(hours: float) -> str:
+        return (now + timedelta(hours=hours)).replace(microsecond=0).isoformat()
+
+    def match(match_id, status, hours, bo, tournament, stage, left, right, scores, map_no=None):
+        teams = []
+        for name, acronym, score in (
+            (left[0], left[1], scores[0]),
+            (right[0], right[1], scores[1]),
+        ):
+            teams.append({"name": name, "acronym": acronym, "logo": None, "score": score})
+        streams = []
+        if status == "running":
+            streams.append(
+                {
+                    "url": "https://www.twitch.tv/directory/category/dota-2",
+                    "language": "ru",
+                }
+            )
+        return {
+            "id": match_id,
+            "status": status,
+            "scheduled_at": at(hours),
+            "bo": bo,
+            "tournament": tournament,
+            "stage": stage,
+            "map": map_no,
+            "teams": teams,
+            "streams": streams,
+        }
+
+    return [
+        match(
+            "demo-live",
+            "running",
+            -0.7,
+            5,
+            "BLAST SLAM",
+            "Плей-офф",
+            ("Team Yandex", "YNDX"),
+            ("Team Liquid", "Liquid"),
+            (1, 0),
+            1,
+        ),
+        match(
+            "demo-done",
+            "finished",
+            -5,
+            3,
+            "European Pro League",
+            "Группа A",
+            ("PARIVISION", "PARI"),
+            ("1WIN", "1WIN"),
+            (2, 1),
+        ),
+        match(
+            "demo-soon",
+            "not_started",
+            2.5,
+            3,
+            "Esports Pro Circuit",
+            "Группа B",
+            ("TEIKO", "TEIKO"),
+            ("Shinigami", "SHNG"),
+            (None, None),
+        ),
+        match(
+            "demo-later",
+            "not_started",
+            5,
+            3,
+            "Ultras Dota Pro League",
+            "Группа",
+            ("Hokori", "HKR"),
+            ("Troll Division", "TD"),
+            (None, None),
+        ),
+        match(
+            "demo-tomorrow",
+            "not_started",
+            26,
+            3,
+            "DreamLeague",
+            "Групповая стадия",
+            ("Team Spirit", "Spirit"),
+            ("Team Falcons", "Falcons"),
+            (None, None),
+        ),
+        match(
+            "demo-later-week",
+            "not_started",
+            50,
+            5,
+            "DreamLeague",
+            "Плей-офф",
+            ("Gaimin Gladiators", "GG"),
+            ("Tundra", "Tundra"),
+            (None, None),
+        ),
+        match(
+            "demo-moved",
+            "postponed",
+            30,
+            3,
+            "PGL Wallachia",
+            "Плей-офф",
+            ("BetBoom", "BB"),
+            ("Aurora", "Aurora"),
+            (None, None),
+        ),
+    ]
+
+
+def payload() -> tuple[int, dict]:
+    now = time.time()
+    if _cache["matches"] is not None and now - _cache["at"] < CACHE_TTL:
+        return 200, {
+            "source": _cache["source"],
+            "error": _cache["error"],
+            "matches": _cache["matches"],
+        }
+
+    token = os.environ.get("PANDASCORE_TOKEN", "").strip()
+    if not token:
+        matches = demo_matches(datetime.now(MOSCOW))
+        source = "demo"
+        error = None
+        status = 200
+    else:
+        try:
+            matches = load_live(token)
+            source = "pandascore"
+            error = None
+            status = 200
+        except RuntimeError as error_info:
+            matches = []
+            source = "error"
+            error = str(error_info)
+            status = 502
+
+    _cache.update(at=now, matches=matches, source=source, error=error)
+    return status, {"source": source, "error": error, "matches": matches}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/matches":
+            status, body = payload()
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        self.serve_static(path)
+
+    def serve_static(self, path: str) -> None:
+        relative = "index.html" if path in ("", "/") else path.lstrip("/")
+        file_path = (STATIC / relative).resolve()
+        static_root = str(STATIC.resolve())
+        if not str(file_path).startswith(static_root + os.sep) or not file_path.is_file():
+            self.send_error(404)
+            return
+        kind = "text/html; charset=utf-8"
+        if file_path.suffix == ".css":
+            kind = "text/css; charset=utf-8"
+        elif file_path.suffix == ".js":
+            kind = "text/javascript; charset=utf-8"
+        data = file_path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, fmt: str, *args) -> None:
+        print(f"{self.address_string()} {fmt % args}")
+
+
+def main() -> None:
+    load_env()
+    port = int(os.environ.get("PORT", str(PORT)))
+    host = os.environ.get("HOST", "0.0.0.0" if "PORT" in os.environ else HOST)
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"dotaprobezos: http://{host}:{port}")
+    if not os.environ.get("PANDASCORE_TOKEN", "").strip():
+        print("Ключа нет — на экране примеры. Добавь PANDASCORE_TOKEN в .env")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
