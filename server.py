@@ -359,6 +359,7 @@ def player_view(raw: dict, names: dict[int, str], heroes: dict[int, str]) -> dic
         "kills": raw.get("kills"),
         "deaths": raw.get("deaths"),
         "assists": raw.get("assists"),
+        "last_hits": raw.get("last_hits"),
         "net_worth": raw.get("net_worth"),
         "level": raw.get("level"),
         "gpm": raw.get("gold_per_min"),
@@ -382,9 +383,14 @@ def board_view(game: dict, heroes: dict[int, str]) -> dict | None:
             names[player["account_id"]] = player.get("name") or ""
     radiant_name = ((game.get("radiant_team") or {}).get("team_name")) or "Свет"
     dire_name = ((game.get("dire_team") or {}).get("team_name")) or "Тьма"
+    def whole(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return int(round(value))
+
     return {
-        "duration": scoreboard.get("duration"),
-        "roshan": scoreboard.get("roshan_respawn_timer"),
+        "duration": whole(scoreboard.get("duration")),
+        "roshan": whole(scoreboard.get("roshan_respawn_timer")),
         "radiant": side_view(scoreboard.get("radiant") or {}, radiant_name, names, heroes),
         "dire": side_view(scoreboard.get("dire") or {}, dire_name, names, heroes),
     }
@@ -421,6 +427,67 @@ def matching_board(match: dict, games: list[dict], heroes: dict[int, str]) -> di
     return None
 
 
+def steam_card(game: dict, heroes: dict[int, str]) -> dict | None:
+    radiant = game.get("radiant_team") or {}
+    dire = game.get("dire_team") or {}
+    radiant_name = (radiant.get("team_name") or "").strip()
+    dire_name = (dire.get("team_name") or "").strip()
+    board = board_view(game, heroes)
+    if not radiant_name and not dire_name and not board:
+        return None
+    series = game.get("series_type")
+    best_of = {1: 3, 2: 5}.get(series, 1)
+    kill_score = {
+        "radiant": ((board or {}).get("radiant") or {}).get("score"),
+        "dire": ((board or {}).get("dire") or {}).get("score"),
+    }
+
+    def team_card(raw: dict, name: str, fallback: str, side: str) -> dict:
+        team_id = raw.get("team_id")
+        title = name or fallback
+        return {
+            "id": f"steam:{team_id}" if team_id else None,
+            "name": title,
+            "acronym": title[:3],
+            "score": kill_score[side],
+        }
+
+    spectators = game.get("spectators") if isinstance(game.get("spectators"), int) else 0
+    wins = f"{game.get('radiant_series_wins') or 0}:{game.get('dire_series_wins') or 0}"
+    return {
+        "id": f"steam-{game.get('match_id') or game.get('lobby_id')}",
+        "kind": "steam",
+        "status": "running",
+        "scheduled_at": None,
+        "bo": best_of,
+        "tournament": "Табло из игры",
+        "stage": f"серия {wins}" if best_of > 1 else None,
+        "map": None,
+        "teams": [
+            team_card(radiant, radiant_name, "Свет", "radiant"),
+            team_card(dire, dire_name, "Тьма", "dire"),
+        ],
+        "games": [],
+        "streams": [],
+        "live": board,
+        "spectators": spectators,
+    }
+
+
+def steam_cards() -> list[dict]:
+    token = os.environ.get("STEAM_API_KEY", "").strip()
+    if not token:
+        return []
+    heroes = hero_names(token)
+    cards = []
+    for game in live_games(token):
+        card = steam_card(game, heroes)
+        if card:
+            cards.append(card)
+    cards.sort(key=lambda item: item.get("spectators") or 0, reverse=True)
+    return cards
+
+
 def attach_live(matches: list[dict]) -> None:
     token = os.environ.get("STEAM_API_KEY", "").strip()
     games = live_games(token) if token else []
@@ -433,12 +500,15 @@ def payload() -> tuple[int, dict]:
     now = time.time()
     if _cache["matches"] is not None and now - _cache["at"] < CACHE_TTL:
         matches = _cache["matches"]
+        live = []
         if _cache["source"] != "error":
             attach_live(matches)
+            live = steam_cards()
         return 200, {
             "source": _cache["source"],
             "error": _cache["error"],
             "matches": matches,
+            "live": live,
         }
 
     token = os.environ.get("PANDASCORE_TOKEN", "").strip()
@@ -460,10 +530,11 @@ def payload() -> tuple[int, dict]:
             status = 502
 
     _cache.update(at=now, matches=matches, source=source, error=error)
-    body = {"source": source, "error": error, "matches": matches}
+    live = []
     if status == 200:
         attach_live(matches)
-    return status, body
+        live = steam_cards()
+    return status, {"source": source, "error": error, "matches": matches, "live": live}
 
 
 class Handler(BaseHTTPRequestHandler):

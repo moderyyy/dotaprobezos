@@ -42,9 +42,11 @@ const FAV_KEY = "dotaprobezos.favorites";
 
 const state = {
   matches: [],
+  live: [],
   source: "demo",
   error: null,
   scope: "running",
+  openId: null,
   favorites: loadFavorites(),
 };
 
@@ -182,9 +184,10 @@ function metaLine(match) {
   const bits = [match.tournament];
   if (match.stage) bits.push(match.stage);
   bits.push(`BO${match.bo}`);
+  if (match.kind === "steam" && match.spectators) bits.push(`${match.spectators} в клиенте`);
   if (match.status === "running" && match.map) bits.push(`карта ${match.map}`);
   if (match.status === "postponed") bits.push("перенесён");
-  return bits.join(" · ");
+  return bits.filter(Boolean).join(" · ");
 }
 
 function matchButton(match) {
@@ -197,6 +200,8 @@ function matchButton(match) {
     const pill = el("span", "live-pill");
     pill.append(el("i"), document.createTextNode("LIVE"));
     when.append(pill);
+    const clock = formatLength(match.live?.duration);
+    if (clock) when.append(el("span", "time", clock));
   } else if (match.status === "finished") {
     when.append(el("span", "time", formatTime(match.scheduled_at)));
     when.append(el("span", "ended", "конец"));
@@ -296,8 +301,27 @@ function withoutFavorites(matches) {
   return matches.filter((match) => !matchHasFavorite(match));
 }
 
+function renderRunning() {
+  const steam = [...state.live].sort((a, b) => (b.spectators || 0) - (a.spectators || 0));
+  const extra = visibleMatches().filter((match) => !match.live);
+  const mine = [...steam, ...extra].filter(matchHasFavorite);
+  const restSteam = steam.filter((match) => !matchHasFavorite(match));
+  const restExtra = extra.filter((match) => !matchHasFavorite(match));
+  if (!mine.length && !restSteam.length && !restExtra.length) {
+    renderEmpty([]);
+    return;
+  }
+  if (mine.length) listEl.append(group("Мои команды", mine));
+  if (restSteam.length) listEl.append(group("Табло из игры", restSteam));
+  if (restExtra.length) listEl.append(group("В расписании", restExtra));
+}
+
 function render() {
   listEl.replaceChildren();
+  if (state.scope === "running") {
+    renderRunning();
+    return;
+  }
   const matches = visibleMatches();
   if (!matches.length) {
     renderEmpty(matches);
@@ -336,13 +360,16 @@ function render() {
 }
 
 function openMatch(match) {
+  state.openId = match.id;
   sheetBody.replaceChildren();
   const kicker = el("p", "sheet-kicker", statusWord(match));
   const face = el("div", "faceoff");
   const [left, right] = match.teams;
   face.append(side(left, match), el("div", "series", seriesScore(match)), side(right, match));
   const meta = el("p", "sheet-meta");
-  meta.textContent = `${metaLine(match)}. ${formatTime(match.scheduled_at)} МСК.`;
+  meta.textContent = match.scheduled_at
+    ? `${metaLine(match)}. ${formatTime(match.scheduled_at)} МСК.`
+    : metaLine(match);
   sheetBody.append(kicker, face);
   const title = el("h2");
   title.id = "sheet-title";
@@ -367,8 +394,10 @@ function openMatch(match) {
       links.append(link);
     }
     sheetBody.append(links);
-  } else {
+  } else if (match.kind !== "steam") {
     sheetBody.append(el("p", "hint", "Ссылка на трансляцию появится ближе к матчу."));
+  } else if (!match.live) {
+    sheetBody.append(el("p", "hint", "Табло появится, когда в игре откроется счёт."));
   }
 
   sheetEl.hidden = false;
@@ -391,7 +420,8 @@ function playerLine(player) {
   who.append(el("span", "player-hero", player.hero || "Герой не выбран"));
   if (player.name) who.append(el("span", "player-name", player.name));
   const kda = [player.kills, player.deaths, player.assists].map((part) => part ?? 0).join("/");
-  row.append(who, el("span", "player-kda", kda), el("span", "player-gold", gold(player.net_worth)));
+  const creeps = player.last_hits == null ? "" : String(player.last_hits);
+  row.append(who, el("span", "player-kda", kda), el("span", "player-lh", creeps), el("span", "player-gold", gold(player.net_worth)));
   return row;
 }
 
@@ -478,6 +508,7 @@ function seriesScore(match) {
 }
 
 function closeSheet() {
+  state.openId = null;
   sheetEl.hidden = true;
   document.body.style.overflow = "";
 }
@@ -503,21 +534,35 @@ function showBanner() {
   bannerEl.hidden = true;
 }
 
-async function load() {
-  listEl.replaceChildren(el("div", "skeleton"), el("div", "skeleton"), el("div", "skeleton"));
+function findOpenMatch() {
+  if (state.openId == null) return null;
+  return [...state.live, ...state.matches].find((match) => match.id === state.openId) || null;
+}
+
+async function load({ quiet = false } = {}) {
+  if (!quiet) listEl.replaceChildren(el("div", "skeleton"), el("div", "skeleton"), el("div", "skeleton"));
+  const scrollY = window.scrollY;
   try {
     const response = await fetch("/api/matches");
     const body = await response.json();
     state.matches = body.matches || [];
+    state.live = body.live || [];
     state.source = body.source || "error";
     state.error = body.error || (response.ok ? null : "Не получилось получить расписание");
   } catch (error) {
-    state.matches = [];
-    state.source = "error";
-    state.error = "Сервер не ответил. Проверь, что python3 server.py запущен.";
+    if (!quiet) {
+      state.matches = [];
+      state.live = [];
+      state.source = "error";
+      state.error = "Сервер не ответил. Проверь, что python3 server.py запущен.";
+    }
   }
   showBanner();
+  document.documentElement.classList.toggle("is-quiet", quiet);
   render();
+  if (quiet) window.scrollTo(0, scrollY);
+  const opened = findOpenMatch();
+  if (opened && !sheetEl.hidden) openMatch(opened);
 }
 
 todayLabel.textContent = `${dayFmt.format(new Date())} · МСК`;
@@ -533,6 +578,10 @@ document.querySelector("#refresh").addEventListener("click", () => {
   button.addEventListener("animationend", () => button.classList.remove("is-busy"), { once: true });
   load();
 });
+setInterval(() => {
+  if (document.hidden || state.scope !== "running") return;
+  load({ quiet: true });
+}, 15000);
 document.querySelector("#theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   localStorage.setItem(THEME_KEY, next);

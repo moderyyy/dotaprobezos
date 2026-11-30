@@ -192,6 +192,10 @@ button {
   text-transform: uppercase;
 }
 
+html.is-quiet .match {
+  animation: none;
+}
+
 .match {
   display: grid;
   grid-template-columns: 84px 1fr;
@@ -525,7 +529,7 @@ button {
 
 .player {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto auto auto;
   gap: 8px;
   align-items: baseline;
   padding: 5px 0;
@@ -545,6 +549,7 @@ button {
 
 .player-name,
 .player-kda,
+.player-lh,
 .player-gold {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
