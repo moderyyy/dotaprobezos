@@ -41,7 +41,7 @@
 
 * {
   box-sizing: border-box;
-  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, fill 180ms ease, stroke 180ms ease;
+  transition: background-color 180ms ease, border-color 180ms ease;
 }
 
 html,
@@ -119,7 +119,7 @@ button {
   background: var(--card);
   border-radius: 10px;
   color: var(--ink);
-  transition: transform 160ms ease, background-color 180ms ease, color 180ms ease, border-color 180ms ease;
+  transition: transform 160ms ease, background-color 180ms ease, border-color 180ms ease;
 }
 
 .icon-button svg {
@@ -467,6 +467,44 @@ button {
   color: var(--muted);
   font-size: 15px;
   line-height: 1.45;
+}
+
+.maps {
+  margin-top: 16px;
+}
+
+.maps-label {
+  margin: 0 0 8px;
+  color: var(--faint);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.map-row {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+
+.map-no {
+  color: var(--brass);
+  font-family: Unbounded, sans-serif;
+  font-size: 14px;
+}
+
+.map-detail {
+  color: var(--muted);
+}
+
+.map-winner {
+  font-weight: 700;
+  text-align: right;
 }
 
 .streams {

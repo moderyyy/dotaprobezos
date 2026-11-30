@@ -349,6 +349,8 @@ function openMatch(match) {
   title.hidden = true;
   title.textContent = `${left.name} против ${right.name}`;
   sheetBody.append(title, meta);
+  const maps = mapList(match);
+  if (maps) sheetBody.append(maps);
 
   if (match.streams.length) {
     const links = el("div", "streams");
@@ -369,6 +371,39 @@ function openMatch(match) {
 
   sheetEl.hidden = false;
   document.body.style.overflow = "hidden";
+}
+
+function formatLength(seconds) {
+  const total = Number(seconds);
+  if (!Number.isFinite(total) || total <= 0) return "";
+  const rounded = Math.round(total);
+  const minutes = Math.floor(rounded / 60);
+  const secs = rounded % 60;
+  return `${minutes}:${String(secs).padStart(2, "0")}`;
+}
+
+function mapStatus(game) {
+  if (game.status === "running") return "идёт";
+  if (game.status === "not_started") return "ожидается";
+  if (game.status === "canceled") return "отменена";
+  return "";
+}
+
+function mapList(match) {
+  const games = match.games || [];
+  if (!games.length) return null;
+  const block = el("div", "maps");
+  block.append(el("p", "maps-label", "Карты"));
+  for (const game of games) {
+    const row = el("div", "map-row");
+    row.append(el("span", "map-no", String(game.position || "")));
+    const winner = match.teams.find((team) => team.id != null && team.id === game.winner_id);
+    const detail = [formatLength(game.length), mapStatus(game)].filter(Boolean).join(" · ");
+    row.append(el("span", "map-detail", detail || "—"));
+    row.append(el("span", "map-winner", winner ? winner.name : ""));
+    block.append(row);
+  }
+  return block;
 }
 
 function side(team, match) {

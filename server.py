@@ -105,6 +105,23 @@ def map_number(match: dict) -> int | None:
     return None
 
 
+def games_view(match: dict) -> list[dict]:
+    games = []
+    for game in match.get("games") or []:
+        winner = game.get("winner") or {}
+        games.append(
+            {
+                "position": game.get("position"),
+                "status": game.get("status") or "",
+                "length": game.get("length"),
+                "winner_id": winner.get("id"),
+                "begin_at": game.get("begin_at"),
+            }
+        )
+    games.sort(key=lambda item: item["position"] or 0)
+    return games
+
+
 def normalize(match: dict) -> dict:
     title, stage = competition(match)
     results = match.get("results") or []
@@ -121,6 +138,7 @@ def normalize(match: dict) -> dict:
         "stage": stage,
         "map": map_number(match),
         "teams": [team_view(opponents[0], results), team_view(opponents[1], results)],
+        "games": games_view(match),
         "streams": streams_view(match),
     }
 
