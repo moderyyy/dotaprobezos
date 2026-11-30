@@ -51,11 +51,15 @@ def load_env() -> None:
 
 
 def competition(match: dict) -> tuple[str, str | None]:
-    league = (match.get("league") or {}).get("name") or ""
-    serie = (match.get("serie") or {}).get("full_name") or (match.get("serie") or {}).get("name") or ""
-    tournament = (match.get("tournament") or {}).get("name") or ""
-    title = serie or league or tournament or "Турнир"
-    stage = tournament if tournament and tournament not in title else None
+    league = ((match.get("league") or {}).get("name") or "").strip()
+    serie_info = match.get("serie") or {}
+    serie = (serie_info.get("full_name") or serie_info.get("name") or "").strip()
+    tournament = ((match.get("tournament") or {}).get("name") or "").strip()
+    if league and serie and serie.lower() not in league.lower() and league.lower() not in serie.lower():
+        title = f"{league} · {serie}"
+    else:
+        title = league or serie or tournament or "Турнир"
+    stage = tournament if tournament and tournament.lower() not in title.lower() else None
     return title, stage
 
 
