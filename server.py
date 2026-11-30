@@ -360,6 +360,7 @@ def player_view(raw: dict, names: dict[int, str], heroes: dict[int, str]) -> dic
         "deaths": raw.get("deaths"),
         "assists": raw.get("assists"),
         "last_hits": raw.get("last_hits"),
+        "denies": raw.get("denies"),
         "net_worth": raw.get("net_worth"),
         "level": raw.get("level"),
         "gpm": raw.get("gold_per_min"),
@@ -415,7 +416,10 @@ def matching_board(match: dict, games: list[dict], heroes: dict[int, str]) -> di
     teams = match.get("teams") or []
     if len(teams) < 2:
         return None
+    book = league_book()
     for game in games:
+        if book["tiers"].get(game.get("league_id")) not in PRO_TIERS:
+            continue
         radiant = ((game.get("radiant_team") or {}).get("team_name")) or ""
         dire = ((game.get("dire_team") or {}).get("team_name")) or ""
         left, right = teams[0], teams[1]
@@ -427,14 +431,49 @@ def matching_board(match: dict, games: list[dict], heroes: dict[int, str]) -> di
     return None
 
 
+_league_book = {"at": 0.0, "tiers": {}, "names": {}}
+PRO_TIERS = {"premium", "professional"}
+
+
+def league_book() -> dict:
+    now = time.time()
+    if _league_book["tiers"] and now - _league_book["at"] < 6 * 3600:
+        return _league_book
+    request = urllib.request.Request(
+        "https://api.opendota.com/api/leagues",
+        headers={"Accept": "application/json", "User-Agent": "dotaprobezos/0.1"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return _league_book
+    tiers: dict[int, str] = {}
+    names: dict[int, str] = {}
+    if isinstance(payload, list):
+        for item in payload:
+            league_id = item.get("leagueid")
+            if not isinstance(league_id, int):
+                continue
+            tiers[league_id] = item.get("tier") or ""
+            if item.get("name"):
+                names[league_id] = item["name"]
+    _league_book.update(at=now, tiers=tiers, names=names)
+    return _league_book
+
+
 def steam_card(game: dict, heroes: dict[int, str]) -> dict | None:
+    book = league_book()
+    tier = book["tiers"].get(game.get("league_id"))
+    if tier not in PRO_TIERS:
+        return None
     radiant = game.get("radiant_team") or {}
     dire = game.get("dire_team") or {}
     radiant_name = (radiant.get("team_name") or "").strip()
     dire_name = (dire.get("team_name") or "").strip()
-    board = board_view(game, heroes)
-    if not radiant_name and not dire_name and not board:
+    if not radiant_name or not dire_name:
         return None
+    board = board_view(game, heroes)
     series = game.get("series_type")
     best_of = {1: 3, 2: 5}.get(series, 1)
     kill_score = {
@@ -460,7 +499,7 @@ def steam_card(game: dict, heroes: dict[int, str]) -> dict | None:
         "status": "running",
         "scheduled_at": None,
         "bo": best_of,
-        "tournament": "Табло из игры",
+        "tournament": book["names"].get(game.get("league_id")) or "Про-лига",
         "stage": f"серия {wins}" if best_of > 1 else None,
         "map": None,
         "teams": [

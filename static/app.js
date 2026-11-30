@@ -402,6 +402,7 @@ function openMatch(match) {
 
   sheetEl.hidden = false;
   document.body.style.overflow = "hidden";
+  tg?.BackButton?.show?.();
 }
 
 function gold(value) {
@@ -414,14 +415,30 @@ function gold(value) {
   return String(amount);
 }
 
+function creepStat(player) {
+  if (player.last_hits == null) return "";
+  if (player.denies == null) return String(player.last_hits);
+  return `${player.last_hits}/${player.denies}`;
+}
+
 function playerLine(player) {
   const row = el("div", "player");
   const who = el("div", "player-who");
-  who.append(el("span", "player-hero", player.hero || "Герой не выбран"));
-  if (player.name) who.append(el("span", "player-name", player.name));
+  who.append(el("span", "player-name", player.name || "Игрок"));
+  who.append(el("span", "player-hero", player.hero || "герой не выбран"));
   const kda = [player.kills, player.deaths, player.assists].map((part) => part ?? 0).join("/");
-  const creeps = player.last_hits == null ? "" : String(player.last_hits);
-  row.append(who, el("span", "player-kda", kda), el("span", "player-lh", creeps), el("span", "player-gold", gold(player.net_worth)));
+  row.append(
+    who,
+    el("span", "player-kda", kda),
+    el("span", "player-lh", creepStat(player)),
+    el("span", "player-gold", gold(player.net_worth)),
+  );
+  return row;
+}
+
+function columnHeads() {
+  const row = el("div", "player player-cols");
+  row.append(el("span", null, "Игрок"), el("span", null, "KDA"), el("span", null, "КС"), el("span", null, "NW"));
   return row;
 }
 
@@ -429,7 +446,7 @@ function boardSide(side) {
   const block = el("section", "board-side");
   const title = el("p", "board-title");
   title.append(el("span", null, side.name || "Команда"), el("span", null, side.score == null ? "" : String(side.score)));
-  block.append(title);
+  block.append(title, columnHeads());
   for (const player of side.players || []) block.append(playerLine(player));
   return block;
 }
@@ -511,6 +528,7 @@ function closeSheet() {
   state.openId = null;
   sheetEl.hidden = true;
   document.body.style.overflow = "";
+  tg?.BackButton?.hide?.();
 }
 
 function setScope(scope) {
@@ -562,7 +580,11 @@ async function load({ quiet = false } = {}) {
   render();
   if (quiet) window.scrollTo(0, scrollY);
   const opened = findOpenMatch();
-  if (opened && !sheetEl.hidden) openMatch(opened);
+  if (opened && !sheetEl.hidden) {
+    const top = sheetBody.scrollTop;
+    openMatch(opened);
+    sheetBody.scrollTop = top;
+  }
 }
 
 todayLabel.textContent = `${dayFmt.format(new Date())} · МСК`;
@@ -587,7 +609,9 @@ document.querySelector("#theme").addEventListener("click", () => {
   localStorage.setItem(THEME_KEY, next);
   applyTheme(next);
 });
+document.querySelector("#sheet-close").textContent = "Назад";
 document.querySelector("#sheet-close").addEventListener("click", closeSheet);
+tg?.BackButton?.onClick?.(closeSheet);
 document.querySelector("#sheet-backdrop").addEventListener("click", closeSheet);
 
 load();
