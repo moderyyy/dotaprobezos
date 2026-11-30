@@ -15,7 +15,7 @@
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=12" />
+    <link rel="stylesheet" href="/styles.css?v=13" />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
@@ -30,10 +30,11 @@
             </svg>
           </button>
         </div>
+        <h1 class="screen-title">Матчи</h1>
         <p class="date" id="today-label"></p>
         <div class="tabs" role="tablist" aria-label="Когда">
           <button class="tab is-on" type="button" role="tab" aria-selected="true" data-scope="running">
-            Сейчас
+            LIVE
           </button>
           <button class="tab" type="button" role="tab" aria-selected="false" data-scope="today">
             Сегодня
@@ -50,11 +51,11 @@
 
     <div class="page" id="sheet" hidden>
       <header class="page-bar">
-        <button class="back" id="sheet-close" type="button">Назад</button>
+        <button class="back" id="sheet-close" type="button">Назад к матчам</button>
       </header>
       <div id="sheet-body"></div>
     </div>
 
-    <script src="/app.js?v=12"></script>
+    <script src="/app.js?v=13"></script>
   </body>
 </html>

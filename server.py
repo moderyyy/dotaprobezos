@@ -416,10 +416,7 @@ def matching_board(match: dict, games: list[dict], heroes: dict[int, str]) -> di
     teams = match.get("teams") or []
     if len(teams) < 2:
         return None
-    book = league_book()
     for game in games:
-        if book["tiers"].get(game.get("league_id")) not in PRO_TIERS:
-            continue
         radiant = ((game.get("radiant_team") or {}).get("team_name")) or ""
         dire = ((game.get("dire_team") or {}).get("team_name")) or ""
         left, right = teams[0], teams[1]

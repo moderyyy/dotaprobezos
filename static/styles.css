@@ -78,8 +78,15 @@ button {
   vertical-align: -2px;
 }
 
+.screen-title {
+  margin: 14px 0 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
 .date {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   color: var(--faint);
   font-size: 13px;
 }
@@ -189,14 +196,20 @@ html.is-quiet .match {
   border-color: rgba(62, 229, 122, 0.45);
 }
 
-.match-top {
+.match-status {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.match-top .bo-tag {
+.match-status .bo-tag {
   margin-left: auto;
+}
+
+.map-chip {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .live-pill {
@@ -410,12 +423,50 @@ html.is-quiet .match {
 }
 
 .kicker {
-  margin: 0 0 8px;
+  margin: 0;
   color: var(--live);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+
+.event-title {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.event-sub {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hero-score {
+  margin-top: 14px;
+  padding: 14px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.section-title {
+  margin: 0 0 8px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.stat-clock {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .panel {
@@ -553,24 +604,6 @@ html.is-quiet .match {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   text-align: right;
-}
-
-.streams {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.streams a {
-  display: block;
-  padding: 11px 12px;
-  border-radius: 6px;
-  background: var(--live);
-  color: #06210f;
-  font-weight: 700;
-  text-align: center;
-  text-decoration: none;
 }
 
 .hint {

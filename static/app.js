@@ -169,32 +169,37 @@ function metaLine(match) {
   return bits.filter(Boolean).join(" · ");
 }
 
+function cardCaption(match) {
+  const bits = [match.tournament];
+  if (match.stage) bits.push(match.stage);
+  return bits.filter(Boolean).join(" · ");
+}
+
 function matchButton(match) {
   const button = el("button", "match" + (match.status === "running" ? " is-live" : ""));
   button.type = "button";
   button.addEventListener("click", () => openMatch(match));
 
-  const top = el("div", "match-top");
+  const status = el("div", "match-status");
   if (match.status === "running") {
     const pill = el("span", "live-pill");
     pill.append(el("i"), document.createTextNode("LIVE"));
-    top.append(pill);
-    const clock = formatLength(match.live?.duration);
-    if (clock) top.append(el("span", "time", clock));
+    status.append(pill);
+    status.append(el("span", "map-chip", match.map ? `Карта ${match.map}` : "Идёт карта"));
   } else if (match.status === "finished") {
-    top.append(el("span", "time", formatTime(match.scheduled_at)));
-    top.append(el("span", "ended", "конец"));
+    status.append(el("span", "time", formatTime(match.scheduled_at)));
+    status.append(el("span", "ended", "сыгран"));
   } else if (match.status === "postponed") {
-    top.append(el("span", "ended", "позже"));
+    status.append(el("span", "ended", "перенесён"));
   } else {
-    top.append(el("span", "time", formatTime(match.scheduled_at)));
+    status.append(el("span", "time", `${formatTime(match.scheduled_at)} МСК`));
   }
-  top.append(el("span", "bo-tag", `BO${match.bo}`));
+  status.append(el("span", "bo-tag", `BO${match.bo}`));
 
   const [left, right] = match.teams;
   const versus = el("div", "versus");
   versus.append(teamFace(left), el("div", "versus-score", centerMark(match)), teamFace(right));
-  button.append(top, versus, el("p", "meta", metaLine(match)));
+  button.append(status);
   if (match.status === "running") {
     const bar = el("span", "live-bar");
     const dur = Number(match.live?.duration) || 12 * 60;
@@ -202,6 +207,7 @@ function matchButton(match) {
     bar.style.setProperty("--fill", `${pct}%`);
     button.append(bar);
   }
+  button.append(versus, el("p", "meta", cardCaption(match)));
   return button;
 }
 
@@ -292,19 +298,26 @@ function withoutFavorites(matches) {
   return matches.filter((match) => !matchHasFavorite(match));
 }
 
+function samePair(left, right) {
+  const names = (match) => (match.teams || []).map((team) => String(team.name || "").toLowerCase());
+  const a = names(left);
+  const b = names(right);
+  if (a.length < 2 || b.length < 2) return false;
+  return (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
+}
+
 function renderRunning() {
-  const steam = [...state.live].sort((a, b) => (b.spectators || 0) - (a.spectators || 0));
-  const extra = visibleMatches().filter((match) => !match.live);
-  const mine = [...steam, ...extra].filter(matchHasFavorite);
-  const restSteam = steam.filter((match) => !matchHasFavorite(match));
-  const restExtra = extra.filter((match) => !matchHasFavorite(match));
-  if (!mine.length && !restSteam.length && !restExtra.length) {
+  const schedule = visibleMatches();
+  const steam = state.live.filter((card) => !schedule.some((match) => samePair(card, match)));
+  const all = [...schedule, ...steam];
+  if (!all.length) {
     renderEmpty([]);
     return;
   }
+  const mine = all.filter(matchHasFavorite);
+  const rest = all.filter((match) => !matchHasFavorite(match));
   if (mine.length) listEl.append(group("Мои команды", mine));
-  if (restSteam.length) listEl.append(group("Табло из игры", restSteam));
-  if (restExtra.length) listEl.append(group("В расписании", restExtra));
+  if (rest.length) listEl.append(group(mine.length ? "Сейчас" : null, rest));
 }
 
 function render() {
@@ -350,6 +363,12 @@ function render() {
   if (rest.length) listEl.append(group(null, rest));
 }
 
+function section(title, node) {
+  const panel = el("section", "panel");
+  panel.append(el("h3", "section-title", title), node);
+  return panel;
+}
+
 function openMatch(match) {
   state.openId = match.id;
   sheetBody.replaceChildren();
@@ -358,46 +377,22 @@ function openMatch(match) {
   title.id = "sheet-title";
   title.hidden = true;
   title.textContent = `${left.name} против ${right.name}`;
-  const kicker = el("p", "kicker", statusWord(match));
-  const scorePanel = el("section", "panel");
+  const event = el("header", "event");
+  event.append(el("p", "kicker", statusWord(match)));
+  event.append(el("h2", "event-title", match.tournament || `${left.name} — ${right.name}`));
+  const sub = [match.stage, match.scheduled_at ? `${formatTime(match.scheduled_at)} МСК` : "", `серия до ${match.bo}`].filter(Boolean);
+  event.append(el("p", "event-sub", sub.join(" · ")));
+  const hero = el("section", "hero-score");
   const face = el("div", "versus");
   face.append(side(left, match), el("div", "versus-score", centerMark(match)), side(right, match));
-  const meta = el("p", "meta");
-  meta.textContent = match.scheduled_at
-    ? `${metaLine(match)}. ${formatTime(match.scheduled_at)} МСК.`
-    : metaLine(match);
-  scorePanel.append(face, meta);
-  sheetBody.append(title, kicker, scorePanel);
+  hero.append(face);
+  sheetBody.append(title, event, hero);
   const maps = mapList(match);
-  if (maps) {
-    const panel = el("section", "panel");
-    panel.append(maps);
-    sheetBody.append(panel);
-  }
+  if (maps) sheetBody.append(section("Карты", maps));
   const board = liveBoard(match);
-  if (board) {
-    const panel = el("section", "panel");
-    panel.append(board);
-    sheetBody.append(panel);
-  }
-
-  if (match.streams.length) {
-    const links = el("div", "streams");
-    for (const stream of match.streams) {
-      const link = el("a", null, stream.language === "ru" ? "Смотреть трансляцию" : "Открыть трансляцию");
-      link.href = stream.url;
-      link.addEventListener("click", (event) => {
-        if (!tg?.openLink) return;
-        event.preventDefault();
-        tg.openLink(stream.url);
-      });
-      links.append(link);
-    }
-    sheetBody.append(links);
-  } else if (match.kind !== "steam") {
-    sheetBody.append(el("p", "hint", "Ссылка на трансляцию появится ближе к матчу."));
-  } else if (!match.live) {
-    sheetBody.append(el("p", "hint", "Табло появится, когда в игре откроется счёт."));
+  if (board) sheetBody.append(section("Статистика", board));
+  else if (match.status === "running") {
+    sheetBody.append(section("Статистика", el("p", "hint", "Valve ещё не отдал табло этой карты.")));
   }
 
   sheetEl.hidden = false;
@@ -455,11 +450,11 @@ function liveBoard(match) {
   const live = match.live;
   if (!live) return null;
   const block = el("div", "board");
-  const bits = ["Табло из игры"];
+  const bits = [];
   const clock = formatLength(live.duration);
   if (clock) bits.push(clock);
   if (live.roshan) bits.push(`Рошан ${formatLength(live.roshan)}`);
-  block.append(el("p", "maps-label", bits.join(" · ")));
+  if (bits.length) block.append(el("p", "stat-clock", bits.join(" · ")));
   block.append(boardSide(live.radiant), boardSide(live.dire));
   return block;
 }
@@ -484,7 +479,6 @@ function mapList(match) {
   const games = match.games || [];
   if (!games.length) return null;
   const block = el("div", "maps");
-  block.append(el("p", "maps-label", "Карты"));
   for (const game of games) {
     const row = el("div", "map-row");
     row.append(el("span", "map-no", String(game.position || "")));
