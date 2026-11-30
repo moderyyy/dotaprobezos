@@ -1,12 +1,29 @@
 const tg = window.Telegram?.WebApp;
 
+const THEME_KEY = "dotaprobezos.theme";
+const THEME_COLOR = { dark: "#141210", light: "#f3efe6" };
+
+function applyTheme(theme) {
+  const next = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = THEME_COLOR[next];
+  tg?.setHeaderColor?.(THEME_COLOR[next]);
+  tg?.setBackgroundColor?.(THEME_COLOR[next]);
+  const button = document.querySelector("#theme");
+  if (button) {
+    button.textContent = next === "dark" ? "Светлая" : "Тёмная";
+    button.setAttribute("aria-pressed", next === "light" ? "true" : "false");
+  }
+}
+
 if (tg) {
   tg.ready();
   tg.expand();
-  tg.setHeaderColor?.("#07080c");
-  tg.setBackgroundColor?.("#07080c");
   tg.disableVerticalSwipes?.();
 }
+
+applyTheme(document.documentElement.dataset.theme || "dark");
 
 const TZ = "Europe/Moscow";
 const listEl = document.querySelector("#list");
@@ -403,6 +420,11 @@ document.querySelectorAll(".tab").forEach((tab) => {
   tab.addEventListener("click", () => setScope(tab.dataset.scope));
 });
 document.querySelector("#refresh").addEventListener("click", load);
+document.querySelector("#theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  localStorage.setItem(THEME_KEY, next);
+  applyTheme(next);
+});
 document.querySelector("#sheet-close").addEventListener("click", closeSheet);
 document.querySelector("#sheet-backdrop").addEventListener("click", closeSheet);
 
