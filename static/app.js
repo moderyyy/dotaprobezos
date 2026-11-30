@@ -1,9 +1,39 @@
 const tg = window.Telegram?.WebApp;
 
+const THEME_KEY = "dotaprobezos.theme";
+
+function currentTheme() {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+
 function paintChrome() {
-  const color = "#070b14";
+  const color = currentTheme() === "light" ? "#f3f5f8" : "#070b14";
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = color;
   tg?.setHeaderColor?.(color);
   tg?.setBackgroundColor?.(color);
+}
+
+function applyTheme(theme) {
+  const next = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem(THEME_KEY, next);
+  const button = document.querySelector("#theme");
+  if (button) button.setAttribute("aria-label", next === "light" ? "Тёмная тема" : "Светлая тема");
+  paintChrome();
+  swapLogos();
+}
+
+function swapLogos() {
+  const light = currentTheme() === "light";
+  for (const img of document.querySelectorAll(".crest-img")) {
+    const next = light
+      ? img.dataset.logoLight || img.dataset.logoDark
+      : img.dataset.logoDark || img.dataset.logoLight;
+    if (!next || img.src === next) continue;
+    img.dataset.tried = "";
+    img.src = next;
+  }
 }
 
 if (tg) {
@@ -116,6 +146,7 @@ function formatTime(iso) {
 }
 
 function preferredLogo(team) {
+  if (currentTheme() === "light") return team.logo_light || team.logo || team.logo_dark || "";
   return team.logo_dark || team.logo_light || team.logo || "";
 }
 
@@ -178,7 +209,12 @@ function cardCaption(match) {
 function matchButton(match) {
   const button = el("button", "match" + (match.status === "running" ? " is-live" : ""));
   button.type = "button";
-  button.addEventListener("click", () => openMatch(match));
+  button.dataset.id = String(match.id);
+  button.dataset.status = match.status;
+  button.addEventListener("click", () => {
+    const fresh = [...state.live, ...state.matches].find((item) => item.id === match.id);
+    openMatch(fresh || match);
+  });
 
   const status = el("div", "match-status");
   if (match.status === "running") {
@@ -223,11 +259,105 @@ function centerMark(match) {
   return `${left.score ?? 0} : ${right.score ?? 0}`;
 }
 
-function group(title, matches) {
-  const block = document.createDocumentFragment();
-  if (title) block.append(el("p", "group-label", title));
-  for (const match of matches) block.append(matchButton(match));
-  return block;
+function updateCard(button, match) {
+  button.classList.toggle("is-live", match.status === "running");
+  const score = button.querySelector(".versus-score");
+  if (score) score.textContent = centerMark(match);
+  const chip = button.querySelector(".map-chip");
+  if (chip) chip.textContent = match.map ? `Карта ${match.map}` : "Идёт карта";
+  const bar = button.querySelector(".live-bar");
+  if (bar && match.status === "running") {
+    const dur = Number(match.live?.duration) || 12 * 60;
+    const pct = Math.max(12, Math.min(100, (dur / (42 * 60)) * 100));
+    bar.style.setProperty("--fill", `${pct}%`);
+  }
+}
+
+function pushGroup(items, title, matches) {
+  if (!matches.length) return;
+  if (title) items.push({ type: "label", title });
+  for (const match of matches) items.push({ type: "match", match });
+}
+
+function layoutItems() {
+  const items = [];
+  if (state.scope === "running") {
+    const schedule = visibleMatches();
+    const steam = state.live.filter((card) => !schedule.some((match) => samePair(card, match)));
+    const all = [...schedule, ...steam];
+    if (!all.length) return [{ type: "empty" }];
+    const mine = all.filter(matchHasFavorite);
+    const rest = all.filter((match) => !matchHasFavorite(match));
+    pushGroup(items, "Мои команды", mine);
+    pushGroup(items, mine.length ? "Сейчас" : "", rest);
+    return items;
+  }
+  const matches = visibleMatches();
+  if (!matches.length) return [{ type: "empty" }];
+  const mine = matches.filter(matchHasFavorite);
+  const rest = withoutFavorites(matches);
+  pushGroup(items, "Мои команды", mine);
+  if (state.scope === "today") {
+    pushGroup(items, "Сейчас", rest.filter((match) => match.status === "running"));
+    pushGroup(
+      items,
+      "Дальше сегодня",
+      rest.filter((match) => match.status === "not_started" || match.status === "postponed"),
+    );
+    pushGroup(items, "Уже сыграли", rest.filter((match) => match.status === "finished"));
+    return items;
+  }
+  if (state.scope === "upcoming") {
+    const buckets = new Map();
+    for (const match of rest) {
+      const key = dayKey(match.scheduled_at);
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(match);
+    }
+    for (const [, groupMatches] of buckets) {
+      pushGroup(items, shortDayFmt.format(new Date(groupMatches[0].scheduled_at)), groupMatches);
+    }
+    return items;
+  }
+  pushGroup(items, "", rest);
+  return items;
+}
+
+function sameLayout(items) {
+  if (!items.length || items.some((item) => item.type === "empty")) return false;
+  const nodes = [...listEl.children];
+  if (nodes.length !== items.length) return false;
+  return items.every((item, index) => {
+    const node = nodes[index];
+    if (item.type === "label") {
+      return node.classList.contains("group-label") && node.textContent === item.title;
+    }
+    return (
+      node.classList.contains("match") &&
+      node.dataset.id === String(item.match.id) &&
+      node.dataset.status === item.match.status
+    );
+  });
+}
+
+function paintList(quiet) {
+  const items = layoutItems();
+  if (quiet && sameLayout(items)) {
+    items.forEach((item, index) => {
+      if (item.type === "match") updateCard(listEl.children[index], item.match);
+    });
+    return;
+  }
+  document.documentElement.classList.toggle("is-quiet", Boolean(quiet));
+  listEl.replaceChildren();
+  if (items.length === 1 && items[0].type === "empty") {
+    renderEmpty();
+    return;
+  }
+  for (const item of items) {
+    if (item.type === "label") listEl.append(el("p", "group-label", item.title));
+    else if (item.type === "match") listEl.append(matchButton(item.match));
+  }
 }
 
 function sorted(matches) {
@@ -306,61 +436,8 @@ function samePair(left, right) {
   return (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
 }
 
-function renderRunning() {
-  const schedule = visibleMatches();
-  const steam = state.live.filter((card) => !schedule.some((match) => samePair(card, match)));
-  const all = [...schedule, ...steam];
-  if (!all.length) {
-    renderEmpty([]);
-    return;
-  }
-  const mine = all.filter(matchHasFavorite);
-  const rest = all.filter((match) => !matchHasFavorite(match));
-  if (mine.length) listEl.append(group("Мои команды", mine));
-  if (rest.length) listEl.append(group(mine.length ? "Сейчас" : null, rest));
-}
-
 function render() {
-  listEl.replaceChildren();
-  if (state.scope === "running") {
-    renderRunning();
-    return;
-  }
-  const matches = visibleMatches();
-  if (!matches.length) {
-    renderEmpty(matches);
-    return;
-  }
-
-  const mine = matches.filter(matchHasFavorite);
-  const rest = withoutFavorites(matches);
-  if (mine.length) listEl.append(group("Мои команды", mine));
-
-  if (state.scope === "today") {
-    const live = rest.filter((match) => match.status === "running");
-    const ahead = rest.filter((match) => match.status === "not_started" || match.status === "postponed");
-    const done = rest.filter((match) => match.status === "finished");
-    if (live.length) listEl.append(group("Сейчас", live));
-    if (ahead.length) listEl.append(group("Дальше сегодня", ahead));
-    if (done.length) listEl.append(group("Уже сыграли", done));
-    return;
-  }
-
-  if (state.scope === "upcoming") {
-    const buckets = new Map();
-    for (const match of rest) {
-      const key = dayKey(match.scheduled_at);
-      if (!buckets.has(key)) buckets.set(key, []);
-      buckets.get(key).push(match);
-    }
-    for (const [, items] of buckets) {
-      const label = shortDayFmt.format(new Date(items[0].scheduled_at));
-      listEl.append(group(label, items));
-    }
-    return;
-  }
-
-  if (rest.length) listEl.append(group(null, rest));
+  paintList(false);
 }
 
 function section(title, node) {
@@ -370,6 +447,7 @@ function section(title, node) {
 }
 
 function openMatch(match) {
+  const keep = state.openId === match.id ? sheetBody.querySelector(".map-tab.is-on")?.dataset.position : "";
   state.openId = match.id;
   sheetBody.replaceChildren();
   const [left, right] = match.teams;
@@ -389,53 +467,146 @@ function openMatch(match) {
   const mapsHolder = el("div", "map-stats");
   mapsHolder.append(el("p", "hint", "Собираю статистику карт…"));
   sheetBody.append(title, event, hero, section("Карты", mapsHolder));
-  loadMapStats(match, mapsHolder);
+  loadMapStats(match, mapsHolder, keep);
 
   sheetEl.hidden = false;
   document.body.style.overflow = "hidden";
   tg?.BackButton?.show?.();
 }
 
-function renderMapStats(holder, maps) {
+function playableMaps(maps) {
+  return (maps || []).filter((game) => game && (game.live || game.status));
+}
+
+function mapClock(game) {
+  const bits = [`Карта ${game.position}`];
+  const clock = formatLength(game.length || game.live?.duration);
+  if (clock) bits.push(clock);
+  if (game.winner) bits.push(game.winner);
+  else if (game.status === "running") bits.push("идёт");
+  return bits.join(" · ");
+}
+
+function fillMapBody(body, game) {
+  body.replaceChildren();
+  body.append(el("p", "stat-clock", mapClock(game)));
+  if (game.live) body.append(liveBoard({ live: game.live }));
+  else body.append(el("p", "hint", "Статистика этой карты ещё не готова."));
+}
+
+function patchSide(node, side) {
+  if (!node || !side) return false;
+  const score = node.querySelector(".board-title span:last-child");
+  if (score) score.textContent = side.score == null ? "" : String(side.score);
+  const rows = [...node.querySelectorAll(".player:not(.player-cols)")];
+  const players = side.players || [];
+  if (rows.length !== players.length) return false;
+  for (let index = 0; index < players.length; index += 1) {
+    const player = players[index];
+    const row = rows[index];
+    const name = row.querySelector(".player-name");
+    const hero = row.querySelector(".player-hero");
+    const kda = row.querySelector(".player-kda");
+    const cs = row.querySelector(".player-cs");
+    const gpm = row.querySelector(".player-gpm");
+    const xpm = row.querySelector(".player-xpm");
+    const goldNode = row.querySelector(".player-gold");
+    if (!name || !hero || !kda || !cs || !gpm || !xpm || !goldNode) return false;
+    name.textContent = player.name || "Игрок";
+    hero.textContent = player.hero || "герой не выбран";
+    kda.textContent = [player.kills, player.deaths, player.assists].map((part) => part ?? 0).join("/");
+    cs.textContent = creepStat(player);
+    gpm.textContent = player.gpm == null ? "" : String(player.gpm);
+    xpm.textContent = player.xpm == null ? "" : String(player.xpm);
+    goldNode.textContent = gold(player.net_worth);
+  }
+  return true;
+}
+
+function patchMapBody(body, game) {
+  const clock = body.querySelector(":scope > .stat-clock");
+  if (!clock) return false;
+  clock.textContent = mapClock(game);
+  const board = body.querySelector(":scope > .board");
+  if (!game.live) return !board;
+  if (!board) return false;
+  const roshan = board.querySelector(":scope > .stat-clock");
+  if (Boolean(game.live.roshan) !== Boolean(roshan)) return false;
+  if (roshan) roshan.textContent = `Рошан ${formatLength(game.live.roshan)}`;
+  const sides = [...board.querySelectorAll(":scope > .board-side")];
+  if (sides.length !== 2) return false;
+  return patchSide(sides[0], game.live.radiant) && patchSide(sides[1], game.live.dire);
+}
+
+function chosenMap(playable, selected) {
+  if (!playable.length) return null;
+  const picked = playable.find((game) => String(game.position) === String(selected || ""));
+  return picked || playable.find((game) => game.status === "running") || playable[playable.length - 1];
+}
+
+function bindMapTabs(holder, playable) {
+  const switcher = holder.querySelector(".map-switch");
+  const body = holder.querySelector(".map-stat-body");
+  if (!switcher || !body) return;
+  for (const button of switcher.children) {
+    button.onclick = () => {
+      const game = playable.find((item) => String(item.position) === button.dataset.position);
+      if (!game) return;
+      holder.dataset.selected = button.dataset.position;
+      for (const tab of switcher.children) tab.classList.toggle("is-on", tab === button);
+      fillMapBody(body, game);
+    };
+  }
+}
+
+function renderMapStats(holder, maps, selected) {
   holder.replaceChildren();
-  const playable = (maps || []).filter((game) => game && (game.live || game.status));
+  const playable = playableMaps(maps);
   if (!playable.length) {
     holder.append(el("p", "hint", "По этим картам цифр пока нет."));
     return;
   }
-  const current = playable.find((game) => game.status === "running") || playable[playable.length - 1];
+  const current = chosenMap(playable, selected);
   const switcher = el("div", "map-switch");
+  switcher.dataset.key = playable.map((game) => game.position).join(",");
   const body = el("div", "map-stat-body");
   holder.append(switcher, body);
-  const show = (game) => {
-    for (const button of switcher.children) {
-      button.classList.toggle("is-on", button.dataset.position === String(game.position));
-    }
-    body.replaceChildren();
-    const bits = [`Карта ${game.position}`];
-    const clock = formatLength(game.length || game.live?.duration);
-    if (clock) bits.push(clock);
-    if (game.winner) bits.push(game.winner);
-    else if (game.status === "running") bits.push("идёт");
-    body.append(el("p", "stat-clock", bits.join(" · ")));
-    if (game.live) body.append(liveBoard({ live: game.live }));
-    else body.append(el("p", "hint", "Статистика этой карты ещё не готова."));
-  };
+  holder.dataset.selected = String(current.position);
   for (const game of playable) {
-    const button = el("button", "map-tab", String(game.position));
+    const button = el("button", "map-tab" + (game === current ? " is-on" : ""), String(game.position));
     button.type = "button";
     button.dataset.position = String(game.position);
-    button.addEventListener("click", () => show(game));
     switcher.append(button);
   }
-  show(current);
+  bindMapTabs(holder, playable);
+  fillMapBody(body, current);
 }
 
-async function loadMapStats(match, holder) {
-  const token = match.id;
+function patchMapStats(holder, maps, selected) {
+  const playable = playableMaps(maps);
+  const switcher = holder.querySelector(".map-switch");
+  const body = holder.querySelector(".map-stat-body");
+  if (!switcher || !body || !playable.length) return false;
+  const key = playable.map((game) => game.position).join(",");
+  if (switcher.dataset.key !== key) return false;
+  const current = chosenMap(playable, selected);
+  holder.dataset.selected = String(current.position);
+  for (const button of switcher.children) {
+    button.classList.toggle("is-on", button.dataset.position === String(current.position));
+  }
+  bindMapTabs(holder, playable);
+  const hadBoard = Boolean(body.querySelector(".board"));
+  if (!current.live && hadBoard) return true;
+  if (!patchMapBody(body, current)) fillMapBody(body, current);
+  return true;
+}
+
+let mapsRequest = 0;
+
+async function fetchMaps(match) {
   let maps = [];
   try {
-    const response = await fetch(`/api/matches/${encodeURIComponent(token)}/maps`);
+    const response = await fetch(`/api/matches/${encodeURIComponent(match.id)}/maps`);
     if (response.ok) {
       const body = await response.json();
       maps = body.maps || [];
@@ -443,7 +614,6 @@ async function loadMapStats(match, holder) {
   } catch (error) {
     maps = [];
   }
-  if (state.openId !== token) return;
   if (!maps.length && match.live) {
     maps = [{ position: match.map || 1, status: "running", length: match.live.duration, winner: "", live: match.live }];
   }
@@ -456,7 +626,31 @@ async function loadMapStats(match, holder) {
       live: null,
     }));
   }
-  renderMapStats(holder, maps);
+  return maps;
+}
+
+async function loadMapStats(match, holder, selected) {
+  const token = ++mapsRequest;
+  const maps = await fetchMaps(match);
+  if (token !== mapsRequest || state.openId !== match.id) return;
+  renderMapStats(holder, maps, selected || holder.dataset.selected || "");
+}
+
+async function refreshOpenStats() {
+  const match = findOpenMatch();
+  if (!match || sheetEl.hidden) return;
+  const score = sheetBody.querySelector(".hero-score .versus-score");
+  if (score) score.textContent = centerMark(match);
+  const kicker = sheetBody.querySelector(".kicker");
+  if (kicker) kicker.textContent = statusWord(match);
+  const holder = sheetBody.querySelector(".map-stats");
+  if (!holder) return;
+  const token = ++mapsRequest;
+  const maps = await fetchMaps(match);
+  if (token !== mapsRequest || state.openId !== match.id || sheetEl.hidden) return;
+  if (!maps.length && holder.querySelector(".board, .map-tab")) return;
+  const selected = holder.dataset.selected || holder.querySelector(".map-tab.is-on")?.dataset.position || "";
+  if (!patchMapStats(holder, maps, selected)) renderMapStats(holder, maps, selected);
 }
 
 function gold(value) {
@@ -480,12 +674,11 @@ function playerLine(player) {
   const who = el("div", "player-who");
   who.append(el("span", "player-name", player.name || "Игрок"));
   who.append(el("span", "player-hero", player.hero || "герой не выбран"));
-  const creeps = creepStat(player);
-  if (creeps) who.append(el("span", "player-creeps", `КС ${creeps}`));
   const kda = [player.kills, player.deaths, player.assists].map((part) => part ?? 0).join("/");
   row.append(
     who,
     el("span", "player-kda", kda),
+    el("span", "player-cs", creepStat(player)),
     el("span", "player-gpm", player.gpm == null ? "" : String(player.gpm)),
     el("span", "player-xpm", player.xpm == null ? "" : String(player.xpm)),
     el("span", "player-gold", gold(player.net_worth)),
@@ -498,6 +691,7 @@ function columnHeads() {
   row.append(
     el("span", null, "Игрок"),
     el("span", null, "KDA"),
+    el("span", null, "КС"),
     el("span", null, "GPM"),
     el("span", null, "XPM"),
     el("span", null, "NW"),
@@ -615,8 +809,20 @@ function findOpenMatch() {
   return [...state.live, ...state.matches].find((match) => match.id === state.openId) || null;
 }
 
+function statsNeedRefresh() {
+  if (state.openId == null || sheetEl.hidden) return false;
+  const opened = findOpenMatch();
+  if (!opened) return false;
+  if (opened.status === "running") return true;
+  const holder = sheetBody.querySelector(".map-stats");
+  return Boolean(holder && !holder.querySelector(".board") && !holder.querySelector(".map-tab"));
+}
+
 async function load({ quiet = false } = {}) {
-  if (!quiet) listEl.replaceChildren(el("div", "skeleton"), el("div", "skeleton"), el("div", "skeleton"));
+  const hasList = Boolean(listEl.querySelector(".match, .empty"));
+  if (!quiet && !hasList) {
+    listEl.replaceChildren(el("div", "skeleton"), el("div", "skeleton"), el("div", "skeleton"));
+  }
   const scrollY = window.scrollY;
   try {
     const response = await fetch("/api/matches");
@@ -626,7 +832,7 @@ async function load({ quiet = false } = {}) {
     state.source = body.source || "error";
     state.error = body.error || (response.ok ? null : "Не получилось получить расписание");
   } catch (error) {
-    if (!quiet) {
+    if (!quiet && !hasList) {
       state.matches = [];
       state.live = [];
       state.source = "error";
@@ -634,14 +840,14 @@ async function load({ quiet = false } = {}) {
     }
   }
   showBanner();
-  document.documentElement.classList.toggle("is-quiet", quiet);
-  render();
-  if (quiet) window.scrollTo(0, scrollY);
-  const opened = findOpenMatch();
-  if (opened && !sheetEl.hidden) {
-    const top = sheetBody.scrollTop;
-    openMatch(opened);
-    sheetBody.scrollTop = top;
+  paintList(quiet || hasList);
+  if (quiet || hasList) window.scrollTo(0, scrollY);
+  if (statsNeedRefresh()) {
+    await refreshOpenStats();
+  } else if (!sheetEl.hidden) {
+    const opened = findOpenMatch();
+    const score = sheetBody.querySelector(".hero-score .versus-score");
+    if (opened && score) score.textContent = centerMark(opened);
   }
 }
 
@@ -656,12 +862,17 @@ document.querySelector("#refresh").addEventListener("click", () => {
   void button.offsetWidth;
   button.classList.add("is-busy");
   button.addEventListener("animationend", () => button.classList.remove("is-busy"), { once: true });
-  load();
-});
-setInterval(() => {
-  if (document.hidden || state.scope !== "running") return;
   load({ quiet: true });
-}, 15000);
+});
+document.querySelector("#theme").addEventListener("click", () => {
+  applyTheme(currentTheme() === "light" ? "dark" : "light");
+});
+applyTheme(currentTheme());
+setInterval(() => {
+  if (document.hidden) return;
+  if (state.scope !== "running" && state.openId == null) return;
+  load({ quiet: true });
+}, 10000);
 document.querySelector("#sheet-close").addEventListener("click", closeSheet);
 tg?.BackButton?.onClick?.(closeSheet);
 
