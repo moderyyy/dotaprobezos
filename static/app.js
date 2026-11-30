@@ -1,15 +1,22 @@
 const tg = window.Telegram?.WebApp;
 
 const THEME_KEY = "dotaprobezos.theme";
-const THEME_COLOR = { dark: "#141210", light: "#f3efe6" };
+const SKIN_KEY = "dotaprobezos.skin";
+const THEME_COLOR = { dark: "#141210", light: "#f3efe6", board: "#070b14" };
+
+function paintChrome() {
+  const skin = document.documentElement.dataset.skin === "board" ? "board" : "classic";
+  const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  const color = skin === "board" ? THEME_COLOR.board : THEME_COLOR[theme];
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = color;
+  tg?.setHeaderColor?.(color);
+  tg?.setBackgroundColor?.(color);
+}
 
 function applyTheme(theme) {
   const next = theme === "light" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = THEME_COLOR[next];
-  tg?.setHeaderColor?.(THEME_COLOR[next]);
-  tg?.setBackgroundColor?.(THEME_COLOR[next]);
   const button = document.querySelector("#theme");
   if (button) {
     button.setAttribute("aria-label", next === "dark" ? "Светлая тема" : "Тёмная тема");
@@ -21,6 +28,18 @@ function applyTheme(theme) {
       : img.dataset.logoDark || img.dataset.logoLight;
     if (src) img.src = src;
   });
+  paintChrome();
+}
+
+function applySkin(skin) {
+  const next = skin === "board" ? "board" : "classic";
+  document.documentElement.dataset.skin = next;
+  const button = document.querySelector("#skin");
+  if (button) {
+    button.setAttribute("aria-pressed", next === "board" ? "true" : "false");
+    button.setAttribute("aria-label", next === "board" ? "Обычный стиль" : "Стиль статистики");
+  }
+  paintChrome();
 }
 
 if (tg) {
@@ -30,6 +49,7 @@ if (tg) {
 }
 
 applyTheme(document.documentElement.dataset.theme || "dark");
+applySkin(document.documentElement.dataset.skin || "classic");
 
 const TZ = "Europe/Moscow";
 const listEl = document.querySelector("#list");
@@ -211,19 +231,44 @@ function matchButton(match) {
     when.append(el("span", "time", formatTime(match.scheduled_at)));
   }
 
+  when.append(el("span", "bo-tag", `BO${match.bo}`));
+
   const teams = el("div", "teams");
+  const showScore = match.status === "running" || match.status === "finished";
   for (const team of match.teams) {
     const row = el("div", "team" + (isFavorite(team) ? " is-fav" : ""));
     row.append(crest(team));
     row.append(el("span", "team-name", team.name));
-    const showScore = match.status === "running" || match.status === "finished";
     row.append(el("span", "score", showScore && team.score != null ? String(team.score) : ""));
     teams.append(row);
   }
   teams.append(el("p", "meta", metaLine(match)));
 
-  button.append(when, teams);
+  const [left, right] = match.teams;
+  const versus = el("div", "versus");
+  versus.append(teamFace(left), el("div", "versus-score", centerMark(match)), teamFace(right));
+  const boardMeta = el("p", "meta meta-board", metaLine(match));
+  button.append(when, teams, versus, boardMeta);
+  if (match.status === "running") {
+    const bar = el("span", "live-bar");
+    const dur = Number(match.live?.duration) || 12 * 60;
+    const pct = Math.max(12, Math.min(100, (dur / (42 * 60)) * 100));
+    bar.style.setProperty("--fill", `${pct}%`);
+    button.append(bar);
+  }
   return button;
+}
+
+function teamFace(team) {
+  const node = el("div", "face" + (isFavorite(team) ? " is-fav" : ""));
+  node.append(crest(team), el("span", "face-name", team.name));
+  return node;
+}
+
+function centerMark(match) {
+  if (match.status !== "running" && match.status !== "finished") return "vs";
+  const [left, right] = match.teams;
+  return `${left.score ?? 0} : ${right.score ?? 0}`;
 }
 
 function group(title, matches) {
@@ -608,6 +653,11 @@ document.querySelector("#theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   localStorage.setItem(THEME_KEY, next);
   applyTheme(next);
+});
+document.querySelector("#skin").addEventListener("click", () => {
+  const next = document.documentElement.dataset.skin === "board" ? "classic" : "board";
+  localStorage.setItem(SKIN_KEY, next);
+  applySkin(next);
 });
 document.querySelector("#sheet-close").textContent = "Назад";
 document.querySelector("#sheet-close").addEventListener("click", closeSheet);
