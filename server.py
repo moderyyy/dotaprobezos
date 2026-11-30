@@ -74,11 +74,15 @@ def team_view(entry: dict | None, results: list) -> dict:
             score = result.get("score")
     name = opponent.get("name") or "TBD"
     acronym = opponent.get("acronym") or name[:3].upper()
+    light_logo = opponent.get("image_url")
+    dark_logo = opponent.get("dark_mode_image_url")
     return {
         "id": team_id,
         "name": name,
         "acronym": acronym,
-        "logo": opponent.get("image_url"),
+        "logo": light_logo or dark_logo,
+        "logo_light": light_logo,
+        "logo_dark": dark_logo,
         "score": score,
     }
 

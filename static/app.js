@@ -15,6 +15,12 @@ function applyTheme(theme) {
     button.setAttribute("aria-label", next === "dark" ? "Светлая тема" : "Тёмная тема");
     button.setAttribute("aria-pressed", next === "light" ? "true" : "false");
   }
+  document.querySelectorAll(".crest-img").forEach((img) => {
+    const src = next === "light"
+      ? img.dataset.logoLight || img.dataset.logoDark
+      : img.dataset.logoDark || img.dataset.logoLight;
+    if (src) img.src = src;
+  });
 }
 
 if (tg) {
@@ -124,17 +130,38 @@ function formatTime(iso) {
   return timeFmt.format(date);
 }
 
+function preferredLogo(team) {
+  const light = team.logo_light || "";
+  const dark = team.logo_dark || "";
+  const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  if (theme === "light") return light || dark || team.logo || "";
+  return dark || light || team.logo || "";
+}
+
 function crest(team) {
-  if (team.logo) {
-    const img = el("img", "crest-img");
-    img.alt = "";
-    img.src = team.logo;
-    img.addEventListener("error", () => {
-      img.replaceWith(initials(team));
-    });
-    return img;
+  const slot = el("span", "logo-slot");
+  const src = preferredLogo(team);
+  if (!src) {
+    slot.append(initials(team));
+    return slot;
   }
-  return initials(team);
+  const img = el("img", "crest-img");
+  img.alt = "";
+  img.src = src;
+  if (team.logo_light) img.dataset.logoLight = team.logo_light;
+  if (team.logo_dark) img.dataset.logoDark = team.logo_dark;
+  if (!team.logo_light && !team.logo_dark && team.logo) img.dataset.logoLight = team.logo;
+  img.addEventListener("error", () => {
+    const fallback = img.dataset.logoLight === img.src ? img.dataset.logoDark : img.dataset.logoLight;
+    if (fallback && img.dataset.tried !== "1" && !img.src.endsWith(fallback)) {
+      img.dataset.tried = "1";
+      img.src = fallback;
+      return;
+    }
+    img.replaceWith(initials(team));
+  });
+  slot.append(img);
+  return slot;
 }
 
 function initials(team) {

@@ -41,6 +41,7 @@
 
 * {
   box-sizing: border-box;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, fill 180ms ease, stroke 180ms ease;
 }
 
 html,
@@ -49,7 +50,6 @@ body {
   min-height: 100%;
   background: var(--bg);
   color: var(--ink);
-  transition: background-color 280ms ease, color 280ms ease;
 }
 
 body {
@@ -119,7 +119,7 @@ button {
   background: var(--card);
   border-radius: 10px;
   color: var(--ink);
-  transition: transform 160ms ease, background-color 280ms ease, border-color 280ms ease;
+  transition: transform 160ms ease, background-color 180ms ease, color 180ms ease, border-color 180ms ease;
 }
 
 .icon-button svg {
@@ -258,16 +258,33 @@ button {
 
 .team {
   display: grid;
-  grid-template-columns: 32px 1fr auto;
+  grid-template-columns: 72px 1fr auto;
   gap: 8px;
   align-items: center;
 }
 
-.crest,
+.logo-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 72px;
+  height: 36px;
+}
+
+.crest {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
 .crest-img {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: auto;
+  height: auto;
+  max-width: 72px;
+  max-height: 36px;
+  object-fit: contain;
+  border-radius: 0;
+  background: transparent;
 }
 
 .crest {
@@ -277,11 +294,6 @@ button {
   font-weight: 800;
   letter-spacing: -0.04em;
   color: #1a1612;
-}
-
-.crest-img {
-  object-fit: cover;
-  background: var(--surface);
 }
 
 .team-name {
@@ -408,12 +420,21 @@ button {
   text-align: center;
 }
 
-.side .crest,
-.side .crest-img {
-  width: 56px;
-  height: 56px;
-  border-radius: 10px;
+.side .logo-slot {
+  width: 96px;
+  height: 52px;
+  justify-content: center;
+}
+
+.side .crest {
+  width: 52px;
+  height: 52px;
   font-size: 15px;
+}
+
+.side .crest-img {
+  max-width: 96px;
+  max-height: 52px;
 }
 
 .side-name {
