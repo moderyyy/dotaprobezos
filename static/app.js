@@ -1,45 +1,9 @@
 const tg = window.Telegram?.WebApp;
 
-const THEME_KEY = "dotaprobezos.theme";
-const SKIN_KEY = "dotaprobezos.skin";
-const THEME_COLOR = { dark: "#141210", light: "#f3efe6", board: "#070b14" };
-
 function paintChrome() {
-  const skin = document.documentElement.dataset.skin === "board" ? "board" : "classic";
-  const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-  const color = skin === "board" ? THEME_COLOR.board : THEME_COLOR[theme];
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = color;
+  const color = "#070b14";
   tg?.setHeaderColor?.(color);
   tg?.setBackgroundColor?.(color);
-}
-
-function applyTheme(theme) {
-  const next = theme === "light" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  const button = document.querySelector("#theme");
-  if (button) {
-    button.setAttribute("aria-label", next === "dark" ? "Светлая тема" : "Тёмная тема");
-    button.setAttribute("aria-pressed", next === "light" ? "true" : "false");
-  }
-  document.querySelectorAll(".crest-img").forEach((img) => {
-    const src = next === "light"
-      ? img.dataset.logoLight || img.dataset.logoDark
-      : img.dataset.logoDark || img.dataset.logoLight;
-    if (src) img.src = src;
-  });
-  paintChrome();
-}
-
-function applySkin(skin) {
-  const next = skin === "board" ? "board" : "classic";
-  document.documentElement.dataset.skin = next;
-  const button = document.querySelector("#skin");
-  if (button) {
-    button.setAttribute("aria-pressed", next === "board" ? "true" : "false");
-    button.setAttribute("aria-label", next === "board" ? "Обычный стиль" : "Стиль статистики");
-  }
-  paintChrome();
 }
 
 if (tg) {
@@ -48,8 +12,7 @@ if (tg) {
   tg.disableVerticalSwipes?.();
 }
 
-applyTheme(document.documentElement.dataset.theme || "dark");
-applySkin(document.documentElement.dataset.skin || "classic");
+paintChrome();
 
 const TZ = "Europe/Moscow";
 const listEl = document.querySelector("#list");
@@ -153,11 +116,7 @@ function formatTime(iso) {
 }
 
 function preferredLogo(team) {
-  const light = team.logo_light || "";
-  const dark = team.logo_dark || "";
-  const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-  if (theme === "light") return light || dark || team.logo || "";
-  return dark || light || team.logo || "";
+  return team.logo_dark || team.logo_light || team.logo || "";
 }
 
 function crest(team) {
@@ -215,40 +174,27 @@ function matchButton(match) {
   button.type = "button";
   button.addEventListener("click", () => openMatch(match));
 
-  const when = el("div", "when");
+  const top = el("div", "match-top");
   if (match.status === "running") {
     const pill = el("span", "live-pill");
     pill.append(el("i"), document.createTextNode("LIVE"));
-    when.append(pill);
+    top.append(pill);
     const clock = formatLength(match.live?.duration);
-    if (clock) when.append(el("span", "time", clock));
+    if (clock) top.append(el("span", "time", clock));
   } else if (match.status === "finished") {
-    when.append(el("span", "time", formatTime(match.scheduled_at)));
-    when.append(el("span", "ended", "конец"));
+    top.append(el("span", "time", formatTime(match.scheduled_at)));
+    top.append(el("span", "ended", "конец"));
   } else if (match.status === "postponed") {
-    when.append(el("span", "ended", "позже"));
+    top.append(el("span", "ended", "позже"));
   } else {
-    when.append(el("span", "time", formatTime(match.scheduled_at)));
+    top.append(el("span", "time", formatTime(match.scheduled_at)));
   }
-
-  when.append(el("span", "bo-tag", `BO${match.bo}`));
-
-  const teams = el("div", "teams");
-  const showScore = match.status === "running" || match.status === "finished";
-  for (const team of match.teams) {
-    const row = el("div", "team" + (isFavorite(team) ? " is-fav" : ""));
-    row.append(crest(team));
-    row.append(el("span", "team-name", team.name));
-    row.append(el("span", "score", showScore && team.score != null ? String(team.score) : ""));
-    teams.append(row);
-  }
-  teams.append(el("p", "meta", metaLine(match)));
+  top.append(el("span", "bo-tag", `BO${match.bo}`));
 
   const [left, right] = match.teams;
   const versus = el("div", "versus");
   versus.append(teamFace(left), el("div", "versus-score", centerMark(match)), teamFace(right));
-  const boardMeta = el("p", "meta meta-board", metaLine(match));
-  button.append(when, teams, versus, boardMeta);
+  button.append(top, versus, el("p", "meta", metaLine(match)));
   if (match.status === "running") {
     const bar = el("span", "live-bar");
     const dur = Number(match.live?.duration) || 12 * 60;
@@ -407,24 +353,33 @@ function render() {
 function openMatch(match) {
   state.openId = match.id;
   sheetBody.replaceChildren();
-  const kicker = el("p", "sheet-kicker", statusWord(match));
-  const face = el("div", "faceoff");
   const [left, right] = match.teams;
-  face.append(side(left, match), el("div", "series", seriesScore(match)), side(right, match));
-  const meta = el("p", "sheet-meta");
-  meta.textContent = match.scheduled_at
-    ? `${metaLine(match)}. ${formatTime(match.scheduled_at)} МСК.`
-    : metaLine(match);
-  sheetBody.append(kicker, face);
   const title = el("h2");
   title.id = "sheet-title";
   title.hidden = true;
   title.textContent = `${left.name} против ${right.name}`;
-  sheetBody.append(title, meta);
+  const kicker = el("p", "kicker", statusWord(match));
+  const scorePanel = el("section", "panel");
+  const face = el("div", "versus");
+  face.append(side(left, match), el("div", "versus-score", centerMark(match)), side(right, match));
+  const meta = el("p", "meta");
+  meta.textContent = match.scheduled_at
+    ? `${metaLine(match)}. ${formatTime(match.scheduled_at)} МСК.`
+    : metaLine(match);
+  scorePanel.append(face, meta);
+  sheetBody.append(title, kicker, scorePanel);
   const maps = mapList(match);
-  if (maps) sheetBody.append(maps);
+  if (maps) {
+    const panel = el("section", "panel");
+    panel.append(maps);
+    sheetBody.append(panel);
+  }
   const board = liveBoard(match);
-  if (board) sheetBody.append(board);
+  if (board) {
+    const panel = el("section", "panel");
+    panel.append(board);
+    sheetBody.append(panel);
+  }
 
   if (match.streams.length) {
     const links = el("div", "streams");
@@ -649,19 +604,7 @@ setInterval(() => {
   if (document.hidden || state.scope !== "running") return;
   load({ quiet: true });
 }, 15000);
-document.querySelector("#theme").addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-  localStorage.setItem(THEME_KEY, next);
-  applyTheme(next);
-});
-document.querySelector("#skin").addEventListener("click", () => {
-  const next = document.documentElement.dataset.skin === "board" ? "classic" : "board";
-  localStorage.setItem(SKIN_KEY, next);
-  applySkin(next);
-});
-document.querySelector("#sheet-close").textContent = "Назад";
 document.querySelector("#sheet-close").addEventListener("click", closeSheet);
 tg?.BackButton?.onClick?.(closeSheet);
-document.querySelector("#sheet-backdrop").addEventListener("click", closeSheet);
 
 load();
