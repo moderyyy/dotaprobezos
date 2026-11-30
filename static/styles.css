@@ -238,6 +238,11 @@ button {
   font-weight: 600;
 }
 
+.team.is-fav .team-name::before {
+  content: "★ ";
+  color: var(--brass);
+}
+
 .score {
   min-width: 1.2ch;
   font-family: Unbounded, sans-serif;
@@ -355,6 +360,19 @@ button {
 .side-name {
   font-weight: 700;
   line-height: 1.25;
+}
+
+.star {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 0;
+}
+
+.star.is-on {
+  color: var(--brass);
 }
 
 .series {

@@ -75,6 +75,7 @@ def team_view(entry: dict | None, results: list) -> dict:
     name = opponent.get("name") or "TBD"
     acronym = opponent.get("acronym") or name[:3].upper()
     return {
+        "id": team_id,
         "name": name,
         "acronym": acronym,
         "logo": opponent.get("image_url"),

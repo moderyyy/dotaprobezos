@@ -15,12 +15,43 @@ const sheetEl = document.querySelector("#sheet");
 const sheetBody = document.querySelector("#sheet-body");
 const todayLabel = document.querySelector("#today-label");
 
+const FAV_KEY = "dotaprobezos.favorites";
+
 const state = {
   matches: [],
   source: "demo",
   error: null,
   scope: "running",
+  favorites: loadFavorites(),
 };
+
+function loadFavorites() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAV_KEY) || "[]");
+    return new Set(Array.isArray(raw) ? raw : []);
+  } catch (error) {
+    return new Set();
+  }
+}
+
+function saveFavorites() {
+  localStorage.setItem(FAV_KEY, JSON.stringify([...state.favorites]));
+}
+
+function favoriteKey(team) {
+  if (!team || team.name === "TBD") return "";
+  if (team.id != null) return `id:${team.id}`;
+  return `name:${String(team.name).toLowerCase()}`;
+}
+
+function isFavorite(team) {
+  const key = favoriteKey(team);
+  return Boolean(key) && state.favorites.has(key);
+}
+
+function matchHasFavorite(match) {
+  return match.teams.some(isFavorite);
+}
 
 const timeFmt = new Intl.DateTimeFormat("ru-RU", {
   timeZone: TZ,
@@ -133,7 +164,7 @@ function matchButton(match) {
 
   const teams = el("div", "teams");
   for (const team of match.teams) {
-    const row = el("div", "team");
+    const row = el("div", "team" + (isFavorite(team) ? " is-fav" : ""));
     row.append(crest(team));
     row.append(el("span", "team-name", team.name));
     const showScore = match.status === "running" || match.status === "finished";
@@ -217,6 +248,10 @@ function renderEmpty(matches) {
   listEl.append(box);
 }
 
+function withoutFavorites(matches) {
+  return matches.filter((match) => !matchHasFavorite(match));
+}
+
 function render() {
   listEl.replaceChildren();
   const matches = visibleMatches();
@@ -225,10 +260,14 @@ function render() {
     return;
   }
 
+  const mine = matches.filter(matchHasFavorite);
+  const rest = withoutFavorites(matches);
+  if (mine.length) listEl.append(group("Мои команды", mine));
+
   if (state.scope === "today") {
-    const live = matches.filter((match) => match.status === "running");
-    const ahead = matches.filter((match) => match.status === "not_started" || match.status === "postponed");
-    const done = matches.filter((match) => match.status === "finished");
+    const live = rest.filter((match) => match.status === "running");
+    const ahead = rest.filter((match) => match.status === "not_started" || match.status === "postponed");
+    const done = rest.filter((match) => match.status === "finished");
     if (live.length) listEl.append(group("Сейчас", live));
     if (ahead.length) listEl.append(group("Дальше сегодня", ahead));
     if (done.length) listEl.append(group("Уже сыграли", done));
@@ -237,7 +276,7 @@ function render() {
 
   if (state.scope === "upcoming") {
     const buckets = new Map();
-    for (const match of matches) {
+    for (const match of rest) {
       const key = dayKey(match.scheduled_at);
       if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key).push(match);
@@ -249,7 +288,7 @@ function render() {
     return;
   }
 
-  listEl.append(group(null, matches));
+  if (rest.length) listEl.append(group(null, rest));
 }
 
 function openMatch(match) {
@@ -257,7 +296,7 @@ function openMatch(match) {
   const kicker = el("p", "sheet-kicker", statusWord(match));
   const face = el("div", "faceoff");
   const [left, right] = match.teams;
-  face.append(side(left), el("div", "series", seriesScore(match)), side(right));
+  face.append(side(left, match), el("div", "series", seriesScore(match)), side(right, match));
   const meta = el("p", "sheet-meta");
   meta.textContent = `${metaLine(match)}. ${formatTime(match.scheduled_at)} МСК.`;
   sheetBody.append(kicker, face);
@@ -288,9 +327,23 @@ function openMatch(match) {
   document.body.style.overflow = "hidden";
 }
 
-function side(team) {
+function side(team, match) {
   const node = el("div", "side");
   node.append(crest(team), el("div", "side-name", team.name));
+  const key = favoriteKey(team);
+  if (key) {
+    const on = state.favorites.has(key);
+    const star = el("button", "star" + (on ? " is-on" : ""), on ? "В моих командах" : "В мои команды");
+    star.type = "button";
+    star.addEventListener("click", () => {
+      if (state.favorites.has(key)) state.favorites.delete(key);
+      else state.favorites.add(key);
+      saveFavorites();
+      openMatch(match);
+      render();
+    });
+    node.append(star);
+  }
   return node;
 }
 
