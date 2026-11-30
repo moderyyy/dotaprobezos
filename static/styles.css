@@ -555,13 +555,35 @@ html.is-quiet .match {
   color: var(--dire);
 }
 
+.map-switch {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.map-tab {
+  min-width: 36px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  padding: 6px 10px;
+  font-weight: 700;
+}
+
+.map-tab.is-on {
+  border-color: var(--live);
+  background: var(--live);
+  color: #06210f;
+}
+
 .player {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 4.8em 3.4em 3.2em;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1.3fr) 3.5em 2.6em 2.6em 3em;
+  gap: 4px;
   align-items: center;
   padding: 4px 0;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .player-cols {
@@ -597,8 +619,14 @@ html.is-quiet .match {
   white-space: nowrap;
 }
 
+.player-creeps {
+  color: var(--faint);
+  font-size: 11px;
+}
+
 .player-kda,
-.player-lh,
+.player-gpm,
+.player-xpm,
 .player-gold,
 .player-cols span:not(:first-child) {
   color: var(--muted);

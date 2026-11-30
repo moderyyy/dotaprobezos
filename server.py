@@ -303,6 +303,9 @@ def demo_matches(now: datetime) -> list[dict]:
 
 
 _steam_cache = {"at": 0.0, "games": []}
+_steam_teams: dict[int, str] = {}
+_history_cache: dict[int, dict] = {}
+_opendota_cache: dict[int, dict] = {}
 _hero_names: dict[int, str] = {}
 
 
@@ -364,6 +367,7 @@ def player_view(raw: dict, names: dict[int, str], heroes: dict[int, str]) -> dic
         "net_worth": raw.get("net_worth"),
         "level": raw.get("level"),
         "gpm": raw.get("gold_per_min"),
+        "xpm": raw.get("xp_per_min"),
     }
 
 
@@ -408,6 +412,13 @@ def live_games(token: str) -> list[dict]:
             games = []
     except (urllib.error.URLError, RuntimeError, json.JSONDecodeError, TimeoutError):
         games = []
+    for game in games:
+        for side in ("radiant_team", "dire_team"):
+            team = game.get(side) or {}
+            team_id = team.get("team_id")
+            name = (team.get("team_name") or "").strip()
+            if isinstance(team_id, int) and name:
+                _steam_teams[team_id] = name
     _steam_cache.update(at=now, games=games)
     return games
 
@@ -424,7 +435,10 @@ def matching_board(match: dict, games: list[dict], heroes: dict[int, str]) -> di
             same_team(left, dire) and same_team(right, radiant)
         )
         if paired:
-            return board_view(game, heroes)
+            board = board_view(game, heroes)
+            if board is not None:
+                board["match_id"] = game.get("match_id")
+            return board
     return None
 
 
@@ -532,6 +546,247 @@ def attach_live(matches: list[dict]) -> None:
         match["live"] = matching_board(match, games, heroes) if games else None
 
 
+def names_match(left: str, right: str) -> bool:
+    return same_team({"name": left, "acronym": ""}, right)
+
+
+def scheduled_unix(match: dict) -> float | None:
+    raw = match.get("scheduled_at")
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def league_ids_for(title: str) -> list[int]:
+    target = norm_name(title)
+    if len(target) < 6:
+        return []
+    found = []
+    for league_id, name in league_book()["names"].items():
+        key = norm_name(name)
+        if len(key) >= 10 and key in target:
+            found.append((len(key), league_id))
+    found.sort(reverse=True)
+    return [league_id for _, league_id in found[:3]]
+
+
+def league_history(token: str, league_id: int) -> list[dict]:
+    cached = _history_cache.get(league_id)
+    now = time.time()
+    if cached and now - cached["at"] < 120:
+        return cached["rows"]
+    rows = []
+    try:
+        body = steam_get(
+            "/IDOTA2Match_570/GetMatchHistory/v1/",
+            {"key": token, "league_id": league_id, "matches_requested": 20},
+        )
+        rows = ((body.get("result") or {}).get("matches") or [])
+        if not isinstance(rows, list):
+            rows = []
+    except (urllib.error.URLError, RuntimeError, json.JSONDecodeError, TimeoutError):
+        rows = []
+    _history_cache[league_id] = {"at": now, "rows": rows}
+    return rows
+
+
+def team_ids_for(name: str) -> set[int]:
+    return {team_id for team_id, team_name in _steam_teams.items() if names_match(team_name, name)}
+
+
+def opendota_match(match_id: int) -> dict | None:
+    cached = _opendota_cache.get(match_id)
+    if cached:
+        return cached
+    request = urllib.request.Request(
+        f"https://api.opendota.com/api/matches/{match_id}",
+        headers={"Accept": "application/json", "User-Agent": "dotaprobezos/0.1"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return None
+    if not isinstance(data, dict) or not data.get("players"):
+        return None
+    for side, key in (("radiant_name", "radiant_team_id"), ("dire_name", "dire_team_id")):
+        team_id = data.get(key)
+        name = (data.get(side) or "").strip()
+        if isinstance(team_id, int) and name:
+            _steam_teams[team_id] = name
+    _opendota_cache[match_id] = data
+    return data
+
+
+def history_player(player: dict, heroes: dict[int, str]) -> dict:
+    hero_id = player.get("hero_id")
+    return {
+        "name": player.get("personaname") or "",
+        "hero": heroes.get(hero_id) or "",
+        "kills": player.get("kills"),
+        "deaths": player.get("deaths"),
+        "assists": player.get("assists"),
+        "last_hits": player.get("last_hits"),
+        "denies": player.get("denies"),
+        "net_worth": player.get("net_worth"),
+        "level": player.get("level"),
+        "gpm": player.get("gold_per_min"),
+        "xpm": player.get("xp_per_min"),
+    }
+
+
+def history_board(data: dict, heroes: dict[int, str]) -> dict:
+    radiant_players = []
+    dire_players = []
+    for player in data.get("players") or []:
+        if not isinstance(player, dict):
+            continue
+        radiant = player.get("isRadiant")
+        if radiant is None and isinstance(player.get("player_slot"), int):
+            radiant = player["player_slot"] < 128
+        (radiant_players if radiant else dire_players).append(history_player(player, heroes))
+    radiant_name = data.get("radiant_name") or "Свет"
+    dire_name = data.get("dire_name") or "Тьма"
+    return {
+        "duration": data.get("duration"),
+        "roshan": None,
+        "radiant": {"name": radiant_name, "score": data.get("radiant_score"), "players": radiant_players},
+        "dire": {"name": dire_name, "score": data.get("dire_score"), "players": dire_players},
+        "winner": radiant_name if data.get("radiant_win") else dire_name,
+    }
+
+
+def sides_match(board: dict, left: str, right: str) -> bool:
+    radiant = (board.get("radiant") or {}).get("name") or ""
+    dire = (board.get("dire") or {}).get("name") or ""
+    return (names_match(radiant, left) and names_match(dire, right)) or (
+        names_match(radiant, right) and names_match(dire, left)
+    )
+
+
+def winner_name(match: dict, winner_id) -> str:
+    for team in match.get("teams") or []:
+        if winner_id is not None and team.get("id") == winner_id:
+            return team.get("name") or ""
+    return ""
+
+
+def series_maps(match: dict) -> list[dict]:
+    token = os.environ.get("STEAM_API_KEY", "").strip()
+    heroes = hero_names(token) if token else {}
+    if token:
+        live_games(token)
+    teams = match.get("teams") or []
+    left = (teams[0].get("name") if teams else "") or ""
+    right = (teams[1].get("name") if len(teams) > 1 else "") or ""
+    left_ids = team_ids_for(left)
+    right_ids = team_ids_for(right)
+    rows = []
+    seen = set()
+    if token:
+        for league_id in league_ids_for(match.get("tournament") or ""):
+            for row in league_history(token, league_id):
+                match_id = row.get("match_id")
+                if match_id in seen or not isinstance(match_id, int):
+                    continue
+                seen.add(match_id)
+                rows.append(row)
+    chosen = []
+    if left_ids and right_ids:
+        for row in rows:
+            radiant_id = row.get("radiant_team_id")
+            dire_id = row.get("dire_team_id")
+            paired = (radiant_id in left_ids and dire_id in right_ids) or (
+                radiant_id in right_ids and dire_id in left_ids
+            )
+            if paired:
+                chosen.append(row)
+    if not chosen:
+        when = scheduled_unix(match)
+        if when is not None:
+            near = [
+                row
+                for row in rows
+                if isinstance(row.get("start_time"), int) and abs(row["start_time"] - when) < 14 * 3600
+            ]
+            near.sort(key=lambda row: abs(row["start_time"] - when))
+            chosen = near[:6]
+    finished = []
+    for row in sorted(chosen, key=lambda item: item.get("start_time") or 0):
+        data = opendota_match(row["match_id"])
+        if not data:
+            continue
+        board = history_board(data, heroes)
+        board["match_id"] = row["match_id"]
+        if not sides_match(board, left, right):
+            continue
+        finished.append(board)
+    live = match.get("live")
+    live_id = (live or {}).get("match_id")
+    if live_id:
+        finished = [board for board in finished if board.get("match_id") != live_id]
+    pages = match.get("games") or []
+    if not pages:
+        result = []
+        for index, board in enumerate(finished, start=1):
+            result.append(
+                {
+                    "position": index,
+                    "status": "finished",
+                    "length": board.get("duration"),
+                    "winner": board.get("winner") or "",
+                    "live": board,
+                }
+            )
+        if live:
+            result.append(
+                {
+                    "position": len(result) + 1,
+                    "status": "running",
+                    "length": live.get("duration"),
+                    "winner": "",
+                    "live": live,
+                }
+            )
+        return result
+    used = 0
+    result = []
+    for game in pages:
+        entry = {
+            "position": game.get("position"),
+            "status": game.get("status") or "",
+            "length": game.get("length"),
+            "winner": winner_name(match, game.get("winner_id")),
+            "live": None,
+        }
+        if game.get("status") == "running" and live:
+            entry["live"] = live
+            entry["length"] = live.get("duration") or entry["length"]
+        elif game.get("status") == "finished" and used < len(finished):
+            board = finished[used]
+            used += 1
+            entry["live"] = board
+            entry["length"] = board.get("duration") or entry["length"]
+            entry["winner"] = board.get("winner") or entry["winner"]
+        result.append(entry)
+    return result
+
+
+def find_match(match_id: str) -> dict | None:
+    payload()
+    pools = [_cache.get("matches") or []]
+    if os.environ.get("STEAM_API_KEY", "").strip():
+        pools.append(steam_cards())
+    for pool in pools:
+        for match in pool:
+            if str(match.get("id")) == match_id:
+                return match
+    return None
+
+
 def payload() -> tuple[int, dict]:
     now = time.time()
     if _cache["matches"] is not None and now - _cache["at"] < CACHE_TTL:
@@ -580,6 +835,19 @@ class Handler(BaseHTTPRequestHandler):
             status, body = payload()
             data = json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        prefix = "/api/matches/"
+        if path.startswith(prefix) and path.endswith("/maps"):
+            match_id = urllib.parse.unquote(path[len(prefix) : -len("/maps")])
+            match = find_match(match_id)
+            body = {"maps": series_maps(match) if match else []}
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))

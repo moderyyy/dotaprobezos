@@ -386,18 +386,77 @@ function openMatch(match) {
   const face = el("div", "versus");
   face.append(side(left, match), el("div", "versus-score", centerMark(match)), side(right, match));
   hero.append(face);
-  sheetBody.append(title, event, hero);
-  const maps = mapList(match);
-  if (maps) sheetBody.append(section("Карты", maps));
-  const board = liveBoard(match);
-  if (board) sheetBody.append(section("Статистика", board));
-  else if (match.status === "running") {
-    sheetBody.append(section("Статистика", el("p", "hint", "Valve ещё не отдал табло этой карты.")));
-  }
+  const mapsHolder = el("div", "map-stats");
+  mapsHolder.append(el("p", "hint", "Собираю статистику карт…"));
+  sheetBody.append(title, event, hero, section("Карты", mapsHolder));
+  loadMapStats(match, mapsHolder);
 
   sheetEl.hidden = false;
   document.body.style.overflow = "hidden";
   tg?.BackButton?.show?.();
+}
+
+function renderMapStats(holder, maps) {
+  holder.replaceChildren();
+  const playable = (maps || []).filter((game) => game && (game.live || game.status));
+  if (!playable.length) {
+    holder.append(el("p", "hint", "По этим картам цифр пока нет."));
+    return;
+  }
+  const current = playable.find((game) => game.status === "running") || playable[playable.length - 1];
+  const switcher = el("div", "map-switch");
+  const body = el("div", "map-stat-body");
+  holder.append(switcher, body);
+  const show = (game) => {
+    for (const button of switcher.children) {
+      button.classList.toggle("is-on", button.dataset.position === String(game.position));
+    }
+    body.replaceChildren();
+    const bits = [`Карта ${game.position}`];
+    const clock = formatLength(game.length || game.live?.duration);
+    if (clock) bits.push(clock);
+    if (game.winner) bits.push(game.winner);
+    else if (game.status === "running") bits.push("идёт");
+    body.append(el("p", "stat-clock", bits.join(" · ")));
+    if (game.live) body.append(liveBoard({ live: game.live }));
+    else body.append(el("p", "hint", "Статистика этой карты ещё не готова."));
+  };
+  for (const game of playable) {
+    const button = el("button", "map-tab", String(game.position));
+    button.type = "button";
+    button.dataset.position = String(game.position);
+    button.addEventListener("click", () => show(game));
+    switcher.append(button);
+  }
+  show(current);
+}
+
+async function loadMapStats(match, holder) {
+  const token = match.id;
+  let maps = [];
+  try {
+    const response = await fetch(`/api/matches/${encodeURIComponent(token)}/maps`);
+    if (response.ok) {
+      const body = await response.json();
+      maps = body.maps || [];
+    }
+  } catch (error) {
+    maps = [];
+  }
+  if (state.openId !== token) return;
+  if (!maps.length && match.live) {
+    maps = [{ position: match.map || 1, status: "running", length: match.live.duration, winner: "", live: match.live }];
+  }
+  if (!maps.length && match.games?.length) {
+    maps = match.games.map((game) => ({
+      position: game.position,
+      status: game.status,
+      length: game.length,
+      winner: "",
+      live: null,
+    }));
+  }
+  renderMapStats(holder, maps);
 }
 
 function gold(value) {
@@ -421,11 +480,14 @@ function playerLine(player) {
   const who = el("div", "player-who");
   who.append(el("span", "player-name", player.name || "Игрок"));
   who.append(el("span", "player-hero", player.hero || "герой не выбран"));
+  const creeps = creepStat(player);
+  if (creeps) who.append(el("span", "player-creeps", `КС ${creeps}`));
   const kda = [player.kills, player.deaths, player.assists].map((part) => part ?? 0).join("/");
   row.append(
     who,
     el("span", "player-kda", kda),
-    el("span", "player-lh", creepStat(player)),
+    el("span", "player-gpm", player.gpm == null ? "" : String(player.gpm)),
+    el("span", "player-xpm", player.xpm == null ? "" : String(player.xpm)),
     el("span", "player-gold", gold(player.net_worth)),
   );
   return row;
@@ -433,7 +495,13 @@ function playerLine(player) {
 
 function columnHeads() {
   const row = el("div", "player player-cols");
-  row.append(el("span", null, "Игрок"), el("span", null, "KDA"), el("span", null, "КС"), el("span", null, "NW"));
+  row.append(
+    el("span", null, "Игрок"),
+    el("span", null, "KDA"),
+    el("span", null, "GPM"),
+    el("span", null, "XPM"),
+    el("span", null, "NW"),
+  );
   return row;
 }
 
@@ -450,11 +518,7 @@ function liveBoard(match) {
   const live = match.live;
   if (!live) return null;
   const block = el("div", "board");
-  const bits = [];
-  const clock = formatLength(live.duration);
-  if (clock) bits.push(clock);
-  if (live.roshan) bits.push(`Рошан ${formatLength(live.roshan)}`);
-  if (bits.length) block.append(el("p", "stat-clock", bits.join(" · ")));
+  if (live.roshan) block.append(el("p", "stat-clock", `Рошан ${formatLength(live.roshan)}`));
   block.append(boardSide(live.radiant), boardSide(live.dire));
   return block;
 }
