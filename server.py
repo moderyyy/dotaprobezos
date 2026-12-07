@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 import os
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -634,6 +636,7 @@ def held_items(raw: dict, prefix: str) -> list[dict]:
         if not slug:
             continue
         items.append({"slug": slug, "time": bought.get(slug)})
+    items.sort(key=lambda item: (item["time"] is None, item["time"] if item["time"] is not None else 0))
     return items
 
 
@@ -924,6 +927,7 @@ def valve_teams() -> list[dict]:
                     "wins": item.get("wins") or 0,
                     "losses": item.get("losses") or 0,
                     "logo": item.get("logo_url") or "",
+                    "last": item.get("last_match_time") or 0,
                 }
             )
     if rows:
@@ -982,53 +986,274 @@ def team_series_rows(left: str, right: str, when: float | None) -> list[dict]:
     return picked[:6]
 
 
+FRESH_TEAM_SECONDS = 150 * 86400
+DIVISIONS = ("europe", "americas", "se_asia", "china")
+_ladder_lock = threading.Lock()
+_ladder: dict[str, dict] = {}
+_pros = {"at": 0.0, "by_account": {}, "by_name_tag": {}, "by_name": {}}
+_hero_rows: dict[int, dict] = {}
+_roster_cache: dict[tuple, dict] = {}
+
+
+def active_teams() -> list[dict]:
+    now = time.time()
+    fresh = []
+    for row in valve_teams():
+        last = row.get("last") or 0
+        if isinstance(last, int) and last > 0 and now - last <= FRESH_TEAM_SECONDS:
+            fresh.append(row)
+    ranked = []
+    for index, row in enumerate(fresh, start=1):
+        ranked.append({**row, "rank": index})
+    return ranked
+
+
+def dota_get(url: str):
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"},
+    )
+    with urllib.request.urlopen(request, timeout=25, context=SSL_CONTEXT) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+_pro_lock = threading.Lock()
+
+
+def pro_book() -> dict:
+    now = time.time()
+    with _pro_lock:
+        if _pros["by_account"] and now - _pros["at"] < 3600:
+            return _pros
+    try:
+        payload = opendota_get("/api/proPlayers")
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return _pros
+    by_account = {}
+    by_name_tag = {}
+    by_name: dict[str, list] = {}
+    if isinstance(payload, list):
+        for player in payload:
+            if not isinstance(player, dict) or not isinstance(player.get("account_id"), int):
+                continue
+            by_account[player["account_id"]] = player
+            name = norm_name(player.get("name"))
+            tag = norm_name(player.get("team_tag"))
+            if name:
+                by_name_tag[(name, tag)] = player
+                by_name.setdefault(name, []).append(player)
+    if by_account:
+        with _pro_lock:
+            _pros.update(at=now, by_account=by_account, by_name_tag=by_name_tag, by_name=by_name)
+    return _pros
+
+
+def match_pro(name: str, tag: str) -> dict | None:
+    book = pro_book()
+    found = book["by_name_tag"].get((norm_name(name), norm_name(tag)))
+    if found:
+        return found
+    same = book["by_name"].get(norm_name(name)) or []
+    if tag:
+        tagged = [player for player in same if norm_name(player.get("team_tag")) == norm_name(tag)]
+        if len(tagged) == 1:
+            return tagged[0]
+    if len(same) == 1:
+        return same[0]
+    return None
+
+
+def load_division(division: str) -> dict:
+    if division not in DIVISIONS:
+        division = "europe"
+    now = time.time()
+    with _ladder_lock:
+        cached = _ladder.get(division)
+        if cached and now - cached["at"] < 900:
+            return cached
+    try:
+        payload = dota_get(
+            "https://www.dota2.com/webapi/ILeaderboard/GetDivisionLeaderboard/v0001"
+            f"?division={division}&leaderboard=0"
+        )
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        with _ladder_lock:
+            return _ladder.get(division) or {"at": 0.0, "rows": [], "index": {}}
+    board = payload.get("leaderboard") if isinstance(payload, dict) else []
+    if not isinstance(board, list):
+        board = []
+    index = {}
+    rows = []
+    for item in board:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name") or ""
+        tag = item.get("team_tag") or ""
+        rank = item.get("rank")
+        key = (norm_name(name), norm_name(tag))
+        if key[0] and isinstance(rank, int) and key not in index:
+            index[key] = rank
+        if len(rows) >= 300 or not isinstance(rank, int):
+            continue
+        pro = match_pro(name, tag)
+        rows.append(
+            {
+                "rank": rank,
+                "name": name,
+                "team_tag": tag,
+                "account_id": pro.get("account_id") if pro else None,
+                "avatar": (pro or {}).get("avatarfull") or "",
+                "team": (pro or {}).get("team_name") or "",
+            }
+        )
+    stored = {"at": time.time(), "rows": rows, "index": index}
+    with _ladder_lock:
+        _ladder[division] = stored
+    return stored
+
+
+def warm_ladder() -> None:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(load_division, DIVISIONS))
+
+
+def ladder_place(name: str, tag: str) -> int | None:
+    warm_ladder()
+    target = (norm_name(name), norm_name(tag))
+    best = None
+    for division in DIVISIONS:
+        rank = load_division(division)["index"].get(target)
+        if isinstance(rank, int) and (best is None or rank < best):
+            best = rank
+    return best
+
+
+def player_hero_rows(account_id: int, names: dict[int, str]) -> list[dict]:
+    cached = _hero_rows.get(account_id)
+    now = time.time()
+    if cached and now - cached["at"] < 1800:
+        return cached["rows"]
+    try:
+        payload = opendota_get(f"/api/players/{account_id}/heroes")
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return cached["rows"] if cached else []
+    rows = []
+    for hero in payload if isinstance(payload, list) else []:
+        if not isinstance(hero, dict):
+            continue
+        games = hero.get("games") or 0
+        if games <= 0:
+            continue
+        hero_id = hero.get("hero_id")
+        rows.append(
+            {
+                "hero": names.get(hero_id) or "",
+                "hero_slug": _hero_slugs.get(hero_id) if isinstance(hero_id, int) else "",
+                "games": games,
+                "winrate": round(100 * (hero.get("win") or 0) / games),
+            }
+        )
+    rows.sort(key=lambda item: item["games"], reverse=True)
+    _hero_rows[account_id] = {"at": now, "rows": rows}
+    return rows
+
+
+def roster_cards(team_id: int, tag: str, with_heroes: bool) -> list[dict]:
+    key = (team_id, with_heroes)
+    cached = _roster_cache.get(key)
+    now = time.time()
+    if cached and now - cached["at"] < 600:
+        return cached["rows"]
+    try:
+        players = opendota_get(f"/api/teams/{team_id}/players")
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return cached["rows"] if cached else []
+    current = [
+        player
+        for player in players
+        if isinstance(player, dict) and player.get("is_current_team_member") and isinstance(player.get("account_id"), int)
+    ] if isinstance(players, list) else []
+    current.sort(key=lambda player: player.get("games_played") or 0, reverse=True)
+    current = current[:5]
+    book = pro_book()
+    token = os.environ.get("STEAM_API_KEY", "").strip()
+    names = hero_names(token) if with_heroes else {}
+    warm_ladder()
+
+    def one(player: dict) -> dict:
+        account = player["account_id"]
+        pro = book["by_account"].get(account)
+        person = player.get("name") or (pro or {}).get("name") or "Игрок"
+        person_tag = (pro or {}).get("team_tag") or tag
+        return {
+            "account_id": account,
+            "name": person,
+            "avatar": (pro or {}).get("avatarfull") or "",
+            "ladder": ladder_place(person, person_tag),
+            "games": player.get("games_played") or 0,
+            "heroes": player_hero_rows(account, names)[:3] if with_heroes else [],
+        }
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        rows = list(pool.map(one, current))
+    _roster_cache[key] = {"at": now, "rows": rows}
+    return rows
+
+
+def lineup_for(name: str) -> dict | None:
+    team = catalog_team(name)
+    if not team:
+        return None
+    shown = next((row for row in active_teams() if row["id"] == team["id"]), team)
+    return {
+        "id": team["id"],
+        "name": team["name"],
+        "tag": team.get("tag") or "",
+        "logo": team.get("logo") or "",
+        "rank": shown.get("rank"),
+        "players": roster_cards(team["id"], team.get("tag") or "", False),
+    }
+
+
+def replay_view(match_id: int) -> dict | None:
+    data = opendota_match(match_id)
+    if not data:
+        return None
+    token = os.environ.get("STEAM_API_KEY", "").strip()
+    board = history_board(data, hero_names(token) if token else {})
+    league = data.get("league")
+    league_name = league.get("name") if isinstance(league, dict) else ""
+    return {
+        "league": league_name or "",
+        "radiant": (board.get("radiant") or {}).get("name") or "",
+        "dire": (board.get("dire") or {}).get("name") or "",
+        "winner": board.get("winner") or "",
+        "start": data.get("start_time"),
+        "maps": [
+            {
+                "position": 1,
+                "status": "finished",
+                "length": data.get("duration"),
+                "winner": board.get("winner") or "",
+                "live": {
+                    "duration": board.get("duration"),
+                    "roshan": None,
+                    "radiant": board.get("radiant"),
+                    "dire": board.get("dire"),
+                },
+            }
+        ],
+    }
+
+
 def team_page(team_id: int) -> dict | None:
     base = next((row for row in valve_teams() if row["id"] == team_id), None)
     if not base:
         return None
-    try:
-        players = opendota_get(f"/api/teams/{team_id}/players")
-    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
-        players = []
-    try:
-        heroes = opendota_get(f"/api/teams/{team_id}/heroes")
-    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
-        heroes = []
-    roster = []
-    for player in players if isinstance(players, list) else []:
-        if not isinstance(player, dict) or not player.get("is_current_team_member"):
-            continue
-        games = player.get("games_played") or 0
-        wins = player.get("wins") or 0
-        roster.append(
-            {
-                "account_id": player.get("account_id"),
-                "name": player.get("name") or "Игрок",
-                "games": games,
-                "wins": wins,
-            }
-        )
-    hero_rows = []
-    token = os.environ.get("STEAM_API_KEY", "").strip()
-    names = hero_names(token) if token else {}
-    for hero in heroes if isinstance(heroes, list) else []:
-        if not isinstance(hero, dict):
-            continue
-        games = hero.get("games_played") or 0
-        if games <= 0:
-            continue
-        hero_id = hero.get("hero_id")
-        hero_rows.append(
-            {
-                "hero": hero.get("localized_name") or names.get(hero_id) or "",
-                "hero_slug": _hero_slugs.get(hero_id) if isinstance(hero_id, int) else "",
-                "games": games,
-                "winrate": round(100 * (hero.get("wins") or 0) / games),
-            }
-        )
-    hero_rows.sort(key=lambda item: item["games"], reverse=True)
+    shown = next((row for row in active_teams() if row["id"] == team_id), base)
+    roster = roster_cards(team_id, base.get("tag") or "", True)
     results = []
-    for row in team_match_rows(team_id)[:12]:
+    for row in team_match_rows(team_id)[:20]:
         if not isinstance(row, dict):
             continue
         radiant = bool(row.get("radiant"))
@@ -1037,6 +1262,7 @@ def team_page(team_id: int) -> dict | None:
         theirs = row.get("dire_score") if radiant else row.get("radiant_score")
         results.append(
             {
+                "match_id": row.get("match_id"),
                 "opponent": row.get("opposing_team_name") or "",
                 "score": f"{ours} : {theirs}",
                 "result": "win" if won else "loss",
@@ -1048,10 +1274,9 @@ def team_page(team_id: int) -> dict | None:
     losses = base["losses"] or 0
     total = wins + losses
     return {
-        "team": base,
+        "team": {**base, "rank": shown.get("rank") or base.get("rank")},
         "winrate": round(100 * wins / total) if total else 0,
-        "roster": roster[:5],
-        "heroes": hero_rows[:5],
+        "roster": roster,
         "matches": results,
         "form": [1 if item["result"] == "win" else 0 for item in reversed(results)],
     }
@@ -1112,6 +1337,7 @@ def player_page(account_id: int) -> dict | None:
     token = os.environ.get("STEAM_API_KEY", "").strip()
     names = hero_names(token) if token else {}
     listed = next((row for row in _player_list["rows"] if row.get("account_id") == account_id), {})
+    pro = pro_book()["by_account"].get(account_id) or {}
     games = []
     kills = deaths = assists = gpm_sum = 0
     counted = 0
@@ -1165,8 +1391,8 @@ def player_page(account_id: int) -> dict | None:
         "name": profile.get("name") or profile.get("personaname") or listed.get("name") or "Игрок",
         "avatar": profile.get("avatarfull") or "",
         "country": profile.get("loccountrycode") or "",
-        "team": listed.get("team") or "",
-        "team_id": listed.get("team_id"),
+        "team": listed.get("team") or pro.get("team_name") or "",
+        "team_id": listed.get("team_id") or pro.get("team_id"),
         "rank": listed.get("rank"),
         "leaderboard": profile_body.get("leaderboard_rank") if isinstance(profile_body, dict) else None,
         "winrate": round(100 * wins / total) if total else 0,
@@ -1248,10 +1474,29 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:
-        path = urllib.parse.urlparse(self.path).path
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
         if path == "/api/rankings/teams":
-            self.send_json({"teams": valve_teams()[:30]})
+            self.send_json({"teams": active_teams()})
             return
+        if path == "/api/rankings/ladder":
+            division = (query.get("division") or ["europe"])[0]
+            if division not in DIVISIONS:
+                division = "europe"
+            self.send_json({"division": division, "players": load_division(division)["rows"]})
+            return
+        if path == "/api/lineups":
+            left = (query.get("left") or [""])[0]
+            right = (query.get("right") or [""])[0]
+            self.send_json({"left": lineup_for(left), "right": lineup_for(right)})
+            return
+        if path.startswith("/api/replays/"):
+            raw_id = path.removeprefix("/api/replays/")
+            if raw_id.isdigit():
+                page = replay_view(int(raw_id))
+                self.send_json(page or {"error": "Матч не найден"}, 200 if page else 404)
+                return
         if path.startswith("/api/rankings/teams/"):
             raw_id = path.removeprefix("/api/rankings/teams/")
             if raw_id.isdigit():
@@ -1304,6 +1549,8 @@ class Handler(BaseHTTPRequestHandler):
             kind = "text/css; charset=utf-8"
         elif file_path.suffix == ".js":
             kind = "text/javascript; charset=utf-8"
+        elif file_path.suffix == ".png":
+            kind = "image/png"
         data = file_path.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", kind)
