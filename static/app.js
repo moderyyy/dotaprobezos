@@ -273,6 +273,8 @@ function paintDates() {
     });
     chipsEl.append(button);
   }
+  const jump = document.querySelector("#jumpToday");
+  if (jump) jump.hidden = state.day === todayKey();
   const active = chipsEl.querySelector(".active");
   if (active && state.scrolledDay !== state.day) {
     state.scrolledDay = state.day;
@@ -973,6 +975,7 @@ async function renderValveTeams() {
     });
     card.append(row);
   }
+  for (const node of [head, card]) node.classList.add("rise-in");
   root.append(head, card);
 }
 
@@ -1046,6 +1049,7 @@ function renderValveTeam(root, page) {
   matches.append(wrap);
   const stack = el("div", "stack");
   stack.append(roster, formCard, matches);
+  for (const node of [head, banner, tiles, stack]) node.classList.add("rise-in");
   root.append(head, back, banner, tiles, stack);
 }
 
@@ -1117,9 +1121,9 @@ async function renderValvePlayers() {
   titles.append(el("h2", null, "Игроки"));
   titles.append(el("p", null, "Ладдер Valve. У про-игрока открывается страница."));
   head.append(titles);
-  const regions = el("div", "filter-scroll");
+  const regions = el("div", "region-row");
   for (const [key, label] of [["europe", "Европа"], ["americas", "Америка"], ["se_asia", "ЮВА"], ["china", "Китай"]]) {
-    const button = el("button", `chip-filter${state.division === key ? " active" : ""}`, label);
+    const button = el("button", state.division === key ? "active" : "", label);
     button.type = "button";
     button.addEventListener("click", () => {
       state.division = key;
@@ -1159,6 +1163,7 @@ async function renderValvePlayers() {
     });
     card.append(more);
   }
+  for (const node of [head, regions, card]) node.classList.add("rise-in");
   root.append(head, regions, card);
 }
 
@@ -1244,6 +1249,7 @@ function renderValvePlayer(root, page) {
   const side = el("aside", "stack");
   side.append(heroes);
   gridMain.append(stack, side);
+  for (const node of [head, banner, tiles, gridMain]) node.classList.add("rise-in");
   root.append(head, back, banner, tiles, gridMain);
 }
 
@@ -1466,6 +1472,12 @@ document.querySelector("#calPrev").addEventListener("click", () => {
 document.querySelector("#calNext").addEventListener("click", () => {
   state.cal.setMonth(state.cal.getMonth() + 1);
   paintCalendar();
+});
+document.querySelector("#jumpToday").addEventListener("click", () => {
+  state.day = todayKey();
+  state.cal = new Date();
+  state.scrolledDay = "";
+  paint();
 });
 document.querySelector("#datePrev").addEventListener("click", () => {
   chipsEl.scrollBy({ left: -160, behavior: "smooth" });

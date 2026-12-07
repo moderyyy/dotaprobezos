@@ -816,12 +816,12 @@ td {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 2px 8px;
+  gap: 6px 12px;
   background: linear-gradient(145deg, #142031, #101925);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 10px 12px 8px;
-  margin-bottom: 10px;
+  padding: 14px 14px 12px;
+  margin-bottom: 12px;
   cursor: pointer;
   animation: card-in 0.32s ease both;
   transition: border-color 0.2s ease, transform 0.2s ease;
@@ -833,21 +833,24 @@ td {
 .m-mid {
   display: grid;
   justify-items: center;
-  gap: 1px;
-  min-width: 74px;
+  gap: 3px;
+  min-width: 84px;
 }
 .mcard .crest {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  font-size: 13px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.mcard .team {
+  gap: 6px;
 }
 .mcard .team b {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13px;
 }
 .bo-label {
   color: var(--muted);
@@ -929,7 +932,7 @@ td {
   border-radius: 9px;
 }
 .m-score {
-  font-size: 22px;
+  font-size: 26px;
   line-height: 1.1;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -1264,13 +1267,23 @@ button.res {
     color: rgba(244, 247, 251, 0.72);
     transition: background 0.25s ease, color 0.25s ease, transform 0.15s ease;
   }
-  .mobile-nav button span:first-child {
-    font-size: 18px;
+  .mobile-nav svg {
+    width: 22px;
+    height: 22px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.28s ease;
   }
   .mobile-nav button.active {
     color: #fff;
     background: rgba(255, 255, 255, 0.16);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+  .mobile-nav button.active svg {
+    transform: translateY(-2px) scale(1.08);
   }
   .toast {
     bottom: calc(92px + env(safe-area-inset-bottom));
@@ -1325,9 +1338,6 @@ button.res {
   }
   .date-chips button {
     min-width: 84px;
-  }
-  .m-score {
-    font-size: 20px;
   }
   .res-grid {
     grid-template-columns: 1fr 1fr;
@@ -1615,6 +1625,50 @@ button.rank-row {
   background: #ff4d57;
   border-color: #ff4d57;
   color: #fff;
+}
+.today-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101a27;
+  color: var(--lime);
+  font-size: 12px;
+  font-weight: 800;
+}
+.today-btn[hidden] {
+  display: none;
+}
+.region-row {
+  display: flex;
+  gap: 10px;
+  margin: 6px 0 16px;
+}
+.region-row button {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #121e2c;
+  color: #c8d3e1;
+  font-weight: 700;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+.region-row button.active {
+  background: linear-gradient(#7fdc42, #58b52a);
+  border-color: #93ea5e;
+  color: #10200a;
+}
+.rise-in {
+  animation: card-in 0.38s ease both;
+}
+.rise-in + .rise-in {
+  animation-delay: 0.05s;
+}
+.rise-in + .rise-in + .rise-in {
+  animation-delay: 0.1s;
 }
 .rank-name {
   display: grid;

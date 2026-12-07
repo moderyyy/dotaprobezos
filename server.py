@@ -173,17 +173,13 @@ def fetch_list(token: str, path: str, params: dict) -> list:
 
 
 def load_live(token: str) -> list[dict]:
-    running = fetch_list(token, "/dota2/matches/running", {"per_page": 50})
-    upcoming = fetch_list(
-        token,
-        "/dota2/matches/upcoming",
-        {"per_page": 50, "sort": "scheduled_at"},
+    jobs = (
+        ("/dota2/matches/running", {"per_page": 50}),
+        ("/dota2/matches/upcoming", {"per_page": 50, "sort": "scheduled_at"}),
+        ("/dota2/matches/past", {"per_page": 100, "sort": "-scheduled_at"}),
     )
-    past = fetch_list(
-        token,
-        "/dota2/matches/past",
-        {"per_page": 100, "sort": "-scheduled_at"},
-    )
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        running, upcoming, past = pool.map(lambda job: fetch_list(token, job[0], job[1]), jobs)
     by_id = {}
     for match in past + upcoming + running:
         if isinstance(match, dict) and match.get("id") is not None:
@@ -480,6 +476,15 @@ def league_book() -> dict:
     now = time.time()
     if _league_book["tiers"] and now - _league_book["at"] < 6 * 3600:
         return _league_book
+    saved = disk_load("leagues.json")
+    if isinstance(saved, dict) and saved.get("tiers") and now - float(saved.get("at") or 0) < 6 * 3600:
+        _league_book.update(
+            at=float(saved.get("at") or 0),
+            tiers={int(key): value for key, value in saved["tiers"].items()},
+            names={int(key): value for key, value in (saved.get("names") or {}).items()},
+        )
+        if now - _league_book["at"] < 6 * 3600:
+            return _league_book
     request = urllib.request.Request(
         "https://api.opendota.com/api/leagues",
         headers={"Accept": "application/json", "User-Agent": "dotaprobezos/0.1"},
@@ -500,6 +505,8 @@ def league_book() -> dict:
             if item.get("name"):
                 names[league_id] = item["name"]
     _league_book.update(at=now, tiers=tiers, names=names)
+    if tiers:
+        disk_store("leagues.json", {"at": now, "tiers": tiers, "names": names})
     return _league_book
 
 
@@ -655,12 +662,12 @@ def tier_for_title(title: str) -> str:
     key = norm_name(title)
     if "qualifier" in key:
         return ""
+    if any(mark in key for mark in TIER1_MARKS):
+        return "1"
     book = league_book()
     for league_id in league_ids_for(title):
         if book["tiers"].get(league_id) == "premium":
             return "1"
-    if any(mark in key for mark in TIER1_MARKS):
-        return "1"
     return ""
 
 
@@ -803,52 +810,64 @@ def series_maps(match: dict) -> list[dict]:
     return rows
 
 
+def steam_league_rows(token: str, title: str) -> list[dict]:
+    rows = []
+    seen = set()
+    league_ids = league_ids_for(title)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        histories = pool.map(lambda league_id: league_history(token, league_id), league_ids)
+    for history in histories:
+        for row in history:
+            match_id = row.get("match_id")
+            if match_id in seen or not isinstance(match_id, int):
+                continue
+            seen.add(match_id)
+            rows.append(row)
+    return rows
+
+
 def build_series_maps(match: dict) -> list[dict]:
     token = os.environ.get("STEAM_API_KEY", "").strip()
     heroes = hero_names(token) if token else {}
-    if token:
+    if token and match.get("status") == "running":
         live_games(token)
     teams = match.get("teams") or []
     left = (teams[0].get("name") if teams else "") or ""
     right = (teams[1].get("name") if len(teams) > 1 else "") or ""
+    when = scheduled_unix(match)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        steam_job = pool.submit(steam_league_rows, token, match.get("tournament") or "") if token else None
+        team_job = pool.submit(team_series_rows, left, right, when)
+        rows = steam_job.result() if steam_job else []
+        team_rows = team_job.result()
+    limit = match.get("bo") if isinstance(match.get("bo"), int) else 3
+    limit = max(1, min(limit, 5))
+    chosen = list(team_rows)
+    have = {row.get("match_id") for row in chosen}
     left_ids = team_ids_for(left)
     right_ids = team_ids_for(right)
-    rows = []
-    seen = set()
-    if token:
-        for league_id in league_ids_for(match.get("tournament") or ""):
-            for row in league_history(token, league_id):
-                match_id = row.get("match_id")
-                if match_id in seen or not isinstance(match_id, int):
-                    continue
-                seen.add(match_id)
-                rows.append(row)
-    chosen = []
-    if left_ids and right_ids:
+    if len(chosen) < limit and left_ids and right_ids:
         for row in rows:
             radiant_id = row.get("radiant_team_id")
             dire_id = row.get("dire_team_id")
             paired = (radiant_id in left_ids and dire_id in right_ids) or (
                 radiant_id in right_ids and dire_id in left_ids
             )
-            if paired:
+            if paired and row.get("match_id") not in have:
                 chosen.append(row)
-    if not chosen:
-        when = scheduled_unix(match)
-        if when is not None:
-            near = [
-                row
-                for row in rows
-                if isinstance(row.get("start_time"), int) and abs(row["start_time"] - when) < 14 * 3600
-            ]
-            near.sort(key=lambda row: abs(row["start_time"] - when))
-            chosen = near[:6]
-    have = {row.get("match_id") for row in chosen}
-    for row in team_series_rows(left, right, scheduled_unix(match)):
-        if row.get("match_id") not in have:
-            chosen.append(row)
-            have.add(row.get("match_id"))
-    ordered = sorted(chosen, key=lambda item: item.get("start_time") or 0)
+                have.add(row.get("match_id"))
+    if not chosen and when is not None:
+        near = [
+            row
+            for row in rows
+            if isinstance(row.get("start_time"), int) and abs(row["start_time"] - when) < 14 * 3600
+        ]
+        near.sort(key=lambda row: abs(row["start_time"] - when))
+        chosen = near[:limit]
+    if when is not None:
+        chosen.sort(key=lambda row: abs((row.get("start_time") or 0) - when))
+    ordered = chosen[:limit]
+    ordered.sort(key=lambda item: item.get("start_time") or 0)
 
     def board_for(row: dict) -> dict | None:
         data = opendota_match(row["match_id"])
@@ -1714,6 +1733,7 @@ def warm_shared() -> None:
         if token:
             hero_names(token)
         item_slugs()
+        league_book()
         remember_disk()
     except Exception:
         return

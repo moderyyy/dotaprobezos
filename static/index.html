@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/styles.css?v=25" />
+    <link rel="stylesheet" href="/styles.css?v=26" />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
@@ -49,6 +49,7 @@
             <div class="date-row">
               <button class="next-btn" id="datePrev" type="button" aria-label="Назад">‹</button>
               <div class="date-chips" id="dateChips"></div>
+              <button class="today-btn" id="jumpToday" type="button" hidden>Сегодня</button>
               <button class="next-btn" id="dateNext" type="button" aria-label="Дальше">›</button>
             </div>
             <div class="filters" id="listFilters">
@@ -76,11 +77,20 @@
       </section>
     </main>
     <nav class="mobile-nav">
-      <button class="active" type="button" data-page="schedule"><span>⚔</span>Матчи</button>
-      <button type="button" data-page="teams"><span>◈</span>Команды</button>
-      <button type="button" data-page="players"><span>♙</span>Игроки</button>
+      <button class="active" type="button" data-page="schedule">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M8 3.5v3M16 3.5v3M4 10h16"></path></svg>
+        Матчи
+      </button>
+      <button type="button" data-page="teams">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 19 6.5v5.2c0 4.2-2.8 7.1-7 8.8-4.2-1.7-7-4.6-7-8.8V6.5L12 3.5z"></path></svg>
+        Команды
+      </button>
+      <button type="button" data-page="players">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"></circle><path d="M6.5 19.5c.9-2.8 2.8-4.2 5.5-4.2s4.6 1.4 5.5 4.2"></path></svg>
+        Игроки
+      </button>
     </nav>
     <div class="toast" id="toast"></div>
-    <script src="/app.js?v=25"></script>
+    <script src="/app.js?v=26"></script>
   </body>
 </html>
