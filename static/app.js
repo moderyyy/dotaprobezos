@@ -35,6 +35,8 @@ const state = {
   source: "demo",
   error: null,
   filter: "all",
+  liveOnly: false,
+  tournament: "",
   day: todayKey(),
   openId: null,
   page: "schedule",
@@ -118,10 +120,16 @@ function onDay(match, day) {
   return day === todayKey() && !match.scheduled_at && match.status === "running";
 }
 
+function scopeMatches() {
+  const rows = allCards();
+  if (state.liveOnly) return rows.filter((match) => match.status === "running");
+  return rows.filter((match) => onDay(match, state.day));
+}
+
 function shownMatches() {
-  return allCards()
-    .filter((match) => onDay(match, state.day))
-    .sort((a, b) => new Date(a.scheduled_at || 0) - new Date(b.scheduled_at || 0));
+  let rows = scopeMatches();
+  if (state.tournament) rows = rows.filter((match) => match.tournament === state.tournament);
+  return rows.sort((a, b) => new Date(a.scheduled_at || 0) - new Date(b.scheduled_at || 0));
 }
 
 function preferredLogo(team) {
@@ -328,7 +336,7 @@ function paintList() {
   listEl.replaceChildren();
   emptyEl.classList.toggle("show", !matches.length);
   if (state.error && !matches.length) emptyEl.textContent = state.error;
-  else if (!matches.length) emptyEl.textContent = "В этот день матчей нет";
+  else if (!matches.length) emptyEl.textContent = state.liveOnly ? "Сейчас лайв-матчей нет" : "В этот день матчей нет";
   const groups = new Map();
   for (const match of matches) {
     const title = match.tournament || "Турнир";
@@ -341,7 +349,27 @@ function paintList() {
   }
 }
 
+function paintFilters() {
+  const button = document.querySelector("#liveOnly");
+  button.classList.toggle("active", state.liveOnly);
+  const select = document.querySelector("#tourFilter");
+  const names = [...new Set(scopeMatches().map((match) => match.tournament).filter(Boolean))];
+  if (state.tournament && !names.includes(state.tournament)) state.tournament = "";
+  const current = state.tournament;
+  select.replaceChildren();
+  const all = el("option", null, "Все турниры");
+  all.value = "";
+  select.append(all);
+  for (const name of names) {
+    const option = el("option", null, name);
+    option.value = name;
+    select.append(option);
+  }
+  select.value = current;
+}
+
 function paint() {
+  paintFilters();
   paintHero();
   paintDates();
   paintCalendar();
@@ -682,7 +710,360 @@ function seriesResult(team, match) {
   return "";
 }
 
+function formatUnix(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  return new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "2-digit", month: "2-digit" }).format(new Date(value * 1000));
+}
+
+function flag(code) {
+  if (!code || code.length !== 2) return "";
+  const points = [...code.toUpperCase()].map((char) => 127397 + char.charCodeAt(0));
+  return String.fromCodePoint(...points);
+}
+
+function formChart(points) {
+  if (!points || points.length < 2) return null;
+  const width = 620;
+  const height = 160;
+  let score = 0;
+  const values = points.map((win) => {
+    score += win ? 1 : -1;
+    return score;
+  });
+  const min = Math.min(...values);
+  const max = Math.max(...values, min + 1);
+  const step = width / (values.length - 1);
+  const coords = values.map((value, index) => {
+    const x = index * step;
+    const y = height - 16 - ((value - min) / (max - min)) * (height - 32);
+    return `${x.toFixed(0)} ${y.toFixed(0)}`;
+  });
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "chart");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  line.setAttribute("d", `M${coords.join(" L")}`);
+  line.setAttribute("fill", "none");
+  line.setAttribute("stroke", "#a5f05a");
+  line.setAttribute("stroke-width", "3");
+  const fill = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  fill.setAttribute("d", `M${coords.join(" L")} L${width} ${height} L0 ${height}Z`);
+  fill.setAttribute("fill", "#a5f05a");
+  fill.setAttribute("opacity", "0.08");
+  svg.append(fill, line);
+  return svg;
+}
+
+function heroFace(slug, label) {
+  const face = el("span", "face photo");
+  if (slug) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${slug}.png`;
+    img.addEventListener("error", () => img.remove());
+    face.append(img);
+  } else {
+    face.textContent = (label || "?").slice(0, 1);
+  }
+  return face;
+}
+
+async function renderValveTeams() {
+  const root = document.querySelector("#teams-body");
+  if (state.teamKey) {
+    root.replaceChildren(el("p", "hint", "Открываю команду…"));
+    const key = state.teamKey;
+    let page = null;
+    try {
+      const response = await fetch(`/api/rankings/teams/${encodeURIComponent(key)}`);
+      if (response.ok) page = await response.json();
+    } catch (error) {
+      page = null;
+    }
+    if (state.page !== "teams" || state.teamKey !== key) return;
+    if (!page || !page.team) {
+      root.replaceChildren(el("p", "hint", "Не получилось открыть команду."));
+      return;
+    }
+    renderValveTeam(root, page);
+    return;
+  }
+  root.replaceChildren(el("p", "hint", "Собираю рейтинг Valve…"));
+  let teams = [];
+  try {
+    const response = await fetch("/api/rankings/teams");
+    if (response.ok) teams = (await response.json()).teams || [];
+  } catch (error) {
+    teams = [];
+  }
+  if (state.page !== "teams" || state.teamKey) return;
+  root.replaceChildren();
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Команды"));
+  titles.append(el("p", null, "Рейтинг Valve"));
+  head.append(titles);
+  const card = el("article", "card");
+  card.append(el("div", "card-title", "Valve Rankings"));
+  if (!teams.length) card.append(el("p", "hint", "Рейтинг сейчас не загрузился."));
+  for (const team of teams) {
+    const row = el("button", "rank-row");
+    row.type = "button";
+    row.append(el("span", "rank", String(team.rank)), crest({ name: team.name, acronym: team.tag, logo: team.logo }, "xs"));
+    row.append(document.createTextNode(team.name), el("b", null, String(team.rating)));
+    row.addEventListener("click", () => {
+      state.teamKey = String(team.id);
+      renderTeams();
+    });
+    card.append(row);
+  }
+  root.append(head, card);
+}
+
+function renderValveTeam(root, page) {
+  const team = page.team;
+  root.replaceChildren();
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Профиль команды"));
+  titles.append(el("p", null, "Рейтинг, состав и последние матчи"));
+  head.append(titles, el("span", "pill good", "АКТИВНА"));
+  const back = el("button", "button", "← Рейтинг");
+  back.type = "button";
+  back.style.marginBottom = "12px";
+  back.addEventListener("click", () => {
+    state.teamKey = null;
+    renderTeams();
+  });
+  const banner = el("div", "team-banner");
+  const info = el("div");
+  info.append(el("div", "eyebrow", "Профессиональная команда"));
+  info.append(el("h2", null, team.name));
+  info.append(el("p", null, [team.tag, `место #${team.rank}`].filter(Boolean).join(" · ")));
+  banner.append(crest({ name: team.name, acronym: team.tag, logo: team.logo }, ""), info);
+  const tiles = el("div", "stats-tiles");
+  tiles.style.margin = "12px 0";
+  for (const [label, value, note] of [
+    ["Винрейт", `${page.winrate}%`, "за всё время"],
+    ["Рейтинг Valve", `#${team.rank}`, String(team.rating)],
+    ["Победы", String(team.wins), ""],
+    ["Поражения", String(team.losses), ""],
+  ]) {
+    const tile = el("div", "tile");
+    tile.append(el("span", null, label), el("strong", null, value));
+    if (note) tile.append(el("em", null, note));
+    tiles.append(tile);
+  }
+  const roster = el("article", "card");
+  roster.append(el("div", "card-title", "Состав команды"));
+  const grid = el("div", "roster");
+  for (const player of page.roster || []) {
+    const card = el("button", "roster-card");
+    card.type = "button";
+    card.append(el("span", "face", (player.name || "?").slice(0, 1)), el("b", null, player.name), el("small", null, `${player.games} игр`));
+    card.addEventListener("click", () => {
+      state.playerKey = String(player.account_id);
+      state.playerTeam = team.name;
+      showPage("players");
+      renderPlayers();
+    });
+    grid.append(card);
+  }
+  if (!(page.roster || []).length) roster.append(el("p", "hint", "Текущий состав не указан."));
+  roster.append(grid);
+  const formCard = el("article", "card");
+  formCard.append(el("div", "card-title", "Динамика формы"));
+  const chart = formChart(page.form || []);
+  if (chart) formCard.append(chart);
+  else formCard.append(el("p", "hint", "Мало матчей для графика."));
+  const matches = el("article", "card");
+  matches.append(el("div", "card-title", "Последние матчи"));
+  const table = document.createElement("table");
+  const headRow = document.createElement("tr");
+  for (const label of ["Соперник", "Счёт", "Результат", "Дата"]) headRow.append(el("th", null, label));
+  const thead = document.createElement("thead");
+  thead.append(headRow);
+  const tbody = document.createElement("tbody");
+  for (const match of page.matches || []) {
+    const tr = document.createElement("tr");
+    tr.append(el("td", null, match.opponent || "—"));
+    tr.append(el("td", null, match.score || "—"));
+    tr.append(el("td", match.result === "win" ? "win" : "loss", match.result === "win" ? "Победа" : "Поражение"));
+    tr.append(el("td", null, formatUnix(match.start)));
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  const wrap = el("div", "table-wrap");
+  wrap.append(table);
+  matches.append(wrap);
+  const heroes = el("article", "card");
+  heroes.append(el("div", "card-title", "Популярные герои"));
+  for (const hero of page.heroes || []) {
+    const row = el("div", "mini-player");
+    const text = el("div");
+    text.append(el("b", null, hero.hero || "Герой"), el("small", null, `${hero.games} матчей`));
+    const right = el("div", "right");
+    right.append(el("b", hero.winrate >= 50 ? "win" : "", `${hero.winrate}%`));
+    row.append(heroFace(hero.hero_slug, hero.hero), text, right);
+    heroes.append(row);
+  }
+  const gridMain = el("div", "grid-main");
+  const stack = el("div", "stack");
+  stack.append(roster, formCard, matches);
+  const side = el("aside", "stack");
+  side.append(heroes);
+  gridMain.append(stack, side);
+  root.append(head, back, banner, tiles, gridMain);
+}
+
+async function renderValvePlayers() {
+  const root = document.querySelector("#players-body");
+  if (state.playerKey) {
+    root.replaceChildren(el("p", "hint", "Открываю игрока…"));
+    const key = state.playerKey;
+    let page = null;
+    try {
+      const response = await fetch(`/api/rankings/players/${encodeURIComponent(key)}`);
+      if (response.ok) page = await response.json();
+    } catch (error) {
+      page = null;
+    }
+    if (state.page !== "players" || state.playerKey !== key) return;
+    if (!page || !page.name) {
+      root.replaceChildren(el("p", "hint", "Не получилось открыть игрока."));
+      return;
+    }
+    if (!page.team && state.playerTeam) page.team = state.playerTeam;
+    renderValvePlayer(root, page);
+    return;
+  }
+  root.replaceChildren(el("p", "hint", "Собираю игроков из рейтинга команд…"));
+  let players = [];
+  try {
+    const response = await fetch("/api/rankings/players");
+    if (response.ok) players = (await response.json()).players || [];
+  } catch (error) {
+    players = [];
+  }
+  if (state.page !== "players" || state.playerKey) return;
+  root.replaceChildren();
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Игроки"));
+  titles.append(el("p", null, "Текущие составы команд из рейтинга Valve"));
+  head.append(titles);
+  const card = el("article", "card");
+  if (!players.length) card.append(el("p", "hint", "Список игроков сейчас не загрузился."));
+  for (const player of players) {
+    const row = el("button", "mini-player player-pick");
+    row.type = "button";
+    const text = el("div");
+    text.append(el("b", null, player.name), el("small", null, `${player.team} · ${player.winrate}%`));
+    const right = el("div", "right");
+    right.append(el("b", null, `#${player.rank}`));
+    row.append(el("span", "face", (player.name || "?").slice(0, 1)), text, right);
+    row.addEventListener("click", () => {
+      state.playerKey = String(player.account_id);
+      state.playerTeam = player.team;
+      renderPlayers();
+    });
+    card.append(row);
+  }
+  root.append(head, card);
+}
+
+function renderValvePlayer(root, page) {
+  root.replaceChildren();
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Профиль игрока"));
+  titles.append(el("p", null, "Статистика и последние матчи"));
+  head.append(titles, el("span", "pill good", "АКТИВНЫЙ ИГРОК"));
+  const back = el("button", "button", "← Все игроки");
+  back.type = "button";
+  back.style.marginBottom = "12px";
+  back.addEventListener("click", () => {
+    state.playerKey = null;
+    renderPlayers();
+  });
+  const banner = el("div", "team-banner");
+  const photo = el("span", "face photo");
+  if (page.avatar) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = page.avatar;
+    photo.append(img);
+  } else {
+    photo.textContent = (page.name || "?").slice(0, 1);
+  }
+  const info = el("div");
+  info.append(el("div", "eyebrow", [page.team, flag(page.country)].filter(Boolean).join(" · ") || "Игрок"));
+  info.append(el("h2", null, `${page.name} ${flag(page.country)}`.trim()));
+  banner.append(photo, info);
+  const tiles = el("div", "stats-tiles");
+  tiles.style.marginTop = "12px";
+  const place = page.leaderboard ? `#${page.leaderboard}` : page.rank ? `команда #${page.rank}` : "—";
+  for (const [label, value] of [
+    ["Винрейт", `${page.winrate}%`],
+    ["Рейтинг", place],
+    ["KDA", page.kda],
+    ["GPM", String(page.gpm || "—")],
+  ]) {
+    const tile = el("div", "tile");
+    tile.append(el("span", null, label), el("strong", null, value));
+    tiles.append(tile);
+  }
+  const formCard = el("article", "card");
+  formCard.append(el("div", "card-title", "Динамика формы"));
+  const chart = formChart(page.form || []);
+  if (chart) formCard.append(chart);
+  const history = el("article", "card");
+  history.append(el("div", "card-title", "История матчей"));
+  const table = document.createElement("table");
+  const headRow = document.createElement("tr");
+  for (const label of ["Герой", "K / D / A", "Результат", "Дата"]) headRow.append(el("th", null, label));
+  const thead = document.createElement("thead");
+  thead.append(headRow);
+  const tbody = document.createElement("tbody");
+  for (const match of page.matches || []) {
+    const tr = document.createElement("tr");
+    tr.append(el("td", null, match.hero || "—"));
+    tr.append(el("td", null, `${match.kills} / ${match.deaths} / ${match.assists}`));
+    tr.append(el("td", match.result === "win" ? "win" : "loss", match.result === "win" ? "Победа" : "Поражение"));
+    tr.append(el("td", null, formatUnix(match.start)));
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  const wrap = el("div", "table-wrap");
+  wrap.append(table);
+  history.append(wrap);
+  const heroes = el("article", "card");
+  heroes.append(el("div", "card-title", "Любимые герои"));
+  for (const hero of page.heroes || []) {
+    const row = el("div", "mini-player");
+    const text = el("div");
+    text.append(el("b", null, hero.hero || "Герой"), el("small", null, `${hero.games} матчей`));
+    const right = el("div", "right");
+    right.append(el("b", hero.winrate >= 50 ? "win" : "", `${hero.winrate}%`));
+    row.append(heroFace(hero.hero_slug, hero.hero), text, right);
+    heroes.append(row);
+  }
+  const gridMain = el("div", "grid-main");
+  const stack = el("div", "stack");
+  stack.append(formCard, history);
+  const side = el("aside", "stack");
+  side.append(heroes);
+  gridMain.append(stack, side);
+  root.append(head, back, banner, tiles, gridMain);
+}
+
 function renderTeams() {
+  void renderValveTeams();
+}
+
+function renderTeamsLegacy() {
   const root = document.querySelector("#teams-body");
   root.replaceChildren();
   const groups = teamGroups();
@@ -775,10 +1156,14 @@ function openPlayer(player, teamName) {
   rememberPlayer(player, teamName || player.team || "");
   state.playerKey = `${player.name.toLowerCase()}|${(teamName || player.team || "").toLowerCase()}`;
   showPage("players");
-  renderPlayers();
+  renderPlayersLegacy();
 }
 
 function renderPlayers() {
+  void renderValvePlayers();
+}
+
+function renderPlayersLegacy() {
   const root = document.querySelector("#players-body");
   root.replaceChildren();
   if (state.playerKey && state.people.has(state.playerKey)) {
@@ -897,6 +1282,14 @@ document.querySelector("#calNext").addEventListener("click", () => {
 document.querySelector("#dateNext").addEventListener("click", () => {
   chipsEl.scrollBy({ left: 150, behavior: "smooth" });
 });
+document.querySelector("#liveOnly").addEventListener("click", () => {
+  state.liveOnly = !state.liveOnly;
+  paint();
+});
+document.querySelector("#tourFilter").addEventListener("change", () => {
+  state.tournament = document.querySelector("#tourFilter").value;
+  paint();
+});
 document.querySelectorAll("[data-page]").forEach((button) => {
   button.addEventListener("click", () => {
     state.teamKey = null;
@@ -908,7 +1301,6 @@ document.querySelectorAll("[data-page]").forEach((button) => {
     } else if (button.dataset.page === "players") {
       showPage("players");
       renderPlayers();
-      ensurePlayers();
     }
   });
 });

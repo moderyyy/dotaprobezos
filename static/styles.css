@@ -1506,6 +1506,24 @@ button.roster-card {
   font-size: 9px;
   line-height: 1.1;
 }
+#listFilters {
+  margin: 0 0 12px;
+}
+#listFilters select {
+  border: 1px solid var(--line);
+  background: #121e2c;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 12px;
+  max-width: min(100%, 280px);
+}
+button.rank-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
 .tour-head {
   margin: 14px 0 8px;
   font-weight: 800;

@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/styles.css?v=21" />
+    <link rel="stylesheet" href="/styles.css?v=22" />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
@@ -50,6 +50,10 @@
               <div class="date-chips" id="dateChips"></div>
               <button class="next-btn" id="dateNext" type="button" aria-label="Дальше">›</button>
             </div>
+            <div class="filters" id="listFilters">
+              <button type="button" id="liveOnly">LIVE</button>
+              <select id="tourFilter" aria-label="Турнир"></select>
+            </div>
             <div id="list"></div>
             <p class="empty" id="emptyMsg">По выбранным фильтрам матчей нет</p>
             <div class="res-head">Последние результаты</div>
@@ -77,6 +81,6 @@
       <button type="button" data-page="players"><span>♙</span>Игроки</button>
     </nav>
     <div class="toast" id="toast"></div>
-    <script src="/app.js?v=21"></script>
+    <script src="/app.js?v=22"></script>
   </body>
 </html>
