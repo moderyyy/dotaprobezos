@@ -1,81 +1,86 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
   <head>
-    <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#070b14" />
-    <title>dotaprobezos</title>
-    <script>
-      try {
-        var savedTheme = localStorage.getItem("dotaprobezos.theme");
-        if (savedTheme !== "light" && savedTheme !== "dark") savedTheme = "dark";
-        document.documentElement.dataset.theme = savedTheme;
-        document.querySelector('meta[name="theme-color"]').content =
-          savedTheme === "light" ? "#f3f5f8" : "#070b14";
-      } catch (error) {}
-    </script>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%23070b14' width='32' height='32'/%3E%3Crect fill='%233ee57a' x='6' y='6' width='4' height='20'/%3E%3C/svg%3E" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b111a" />
+    <title>NEXUS DOTA</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="/styles.css?v=16" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css?v=17" />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
-    <div class="app">
-      <header class="top">
-        <div class="brand-row">
-          <p class="brand">dotaprobezos</p>
-          <div class="tools">
-            <button class="icon-button theme" id="theme" type="button" aria-label="Сменить тему">
-              <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8" />
-                <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M4.8 4.8l1.6 1.6M17.6 17.6l1.6 1.6M19.2 4.8l-1.6 1.6M6.4 17.6l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-              </svg>
-              <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M15 3.2A8.2 8.2 0 1 0 20.8 14 6.4 6.4 0 0 1 15 3.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <button class="icon-button refresh" id="refresh" type="button" aria-label="Обновить">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M20 12a8 8 0 1 1-2.2-5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-                <path d="M15.5 4.5H20V9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
+    <header class="topbar">
+      <a class="brand" href="#schedule" id="brandHome">
+        <span class="brand-mark">N</span><span>NEXUS<br />DOTA</span>
+      </a>
+      <nav class="nav" aria-label="Основная навигация">
+        <button class="active" data-page="schedule" type="button">Матчи</button>
+        <button type="button" data-soon="Турниры">Турниры</button>
+        <button type="button" data-soon="Команды">Команды</button>
+        <button type="button" data-soon="Игроки">Игроки</button>
+        <button type="button" data-soon="Герои">Герои</button>
+        <button type="button" data-soon="Аналитика">Аналитика</button>
+      </nav>
+      <button class="search" id="search" type="button">⌕ &nbsp; Поиск...</button>
+    </header>
+    <main class="shell">
+      <section class="hero">
+        <h1 id="heroTitle">Матчи Dota 2</h1>
+        <p id="heroSub"></p>
+      </section>
+
+      <section id="schedule" class="page active">
+        <div class="sched solo">
+          <aside class="side-left">
+            <div class="card">
+              <div class="cal-head">
+                <button id="calPrev" type="button" aria-label="Назад">‹</button>
+                <span id="calTitle"></span>
+                <button id="calNext" type="button" aria-label="Вперёд">›</button>
+              </div>
+              <div class="cal" id="cal"></div>
+            </div>
+            <div class="card status-list">
+              <button class="active" type="button" data-filter="all">▣ Все матчи <em id="countAll">0</em></button>
+              <button type="button" data-filter="live"><i class="dot"></i> LIVE <em id="countLive">0</em></button>
+              <button type="button" data-filter="soon">◷ Скоро <em id="countSoon">0</em></button>
+              <button type="button" data-filter="done">✓ Завершённые <em id="countDone">0</em></button>
+            </div>
+          </aside>
+          <div class="center">
+            <h2>Матчи Dota 2</h2>
+            <div class="date-row">
+              <div class="date-chips" id="dateChips"></div>
+              <button class="next-btn" id="dateNext" type="button" aria-label="Дальше">›</button>
+            </div>
+            <div class="pill-btns">
+              <button class="active" type="button" data-filter="all">Все</button>
+              <button type="button" data-filter="live">LIVE</button>
+              <button type="button" data-filter="soon">Скоро</button>
+              <button type="button" data-filter="done">Итог</button>
+            </div>
+            <div id="list"></div>
+            <p class="empty" id="emptyMsg">По выбранным фильтрам матчей нет</p>
+            <div class="res-head">Последние результаты</div>
+            <div class="res-grid" id="resGrid"></div>
           </div>
         </div>
-        <h1 class="screen-title">Матчи</h1>
-        <p class="date" id="today-label"></p>
-        <div class="tabs" role="tablist" aria-label="Когда">
-          <button class="tab is-on" type="button" role="tab" aria-selected="true" data-scope="running">
-            LIVE
-          </button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-scope="today">
-            Сегодня
-          </button>
-          <button class="tab" type="button" role="tab" aria-selected="false" data-scope="upcoming">
-            Скоро
-          </button>
-        </div>
-      </header>
+      </section>
 
-      <p class="banner" id="banner" hidden></p>
-      <main id="list" class="list"></main>
-    </div>
-
-    <div class="page" id="sheet" hidden>
-      <header class="page-bar">
-        <button class="back" id="sheet-close" type="button">Назад к матчам</button>
-      </header>
-      <div id="sheet-body"></div>
-    </div>
-
-    <script src="/app.js?v=16"></script>
+      <section id="match" class="page">
+        <button class="button" id="sheet-close" type="button" style="margin-bottom: 12px">← К списку матчей</button>
+        <div id="sheet-body"></div>
+      </section>
+    </main>
+    <nav class="mobile-nav">
+      <button class="active" type="button" data-page="schedule"><span>⚔</span>Матчи</button>
+      <button type="button" data-soon="Команды"><span>◈</span>Команды</button>
+      <button type="button" data-soon="Игроки"><span>♙</span>Игроки</button>
+    </nav>
+    <div class="toast" id="toast"></div>
+    <script src="/app.js?v=17"></script>
   </body>
 </html>
