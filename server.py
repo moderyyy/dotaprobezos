@@ -307,6 +307,7 @@ _steam_teams: dict[int, str] = {}
 _history_cache: dict[int, dict] = {}
 _opendota_cache: dict[int, dict] = {}
 _hero_names: dict[int, str] = {}
+_hero_slugs: dict[int, str] = {}
 
 
 def norm_name(value: str | None) -> str:
@@ -338,18 +339,43 @@ def steam_get(path: str, params: dict) -> dict:
     return payload_json
 
 
+def remember_hero(hero_id: object, name: object, code: object) -> None:
+    if not isinstance(hero_id, int) or not isinstance(name, str) or not name:
+        return
+    _hero_names[hero_id] = name
+    slug = str(code or "")
+    if slug.startswith("npc_dota_hero_"):
+        slug = slug[len("npc_dota_hero_") :]
+    if slug:
+        _hero_slugs[hero_id] = slug
+
+
 def hero_names(token: str) -> dict[int, str]:
     if _hero_names:
         return _hero_names
-    try:
-        body = steam_get("/IEconDOTA2_570/GetHeroes/v1/", {"key": token, "language": "ru"})
-    except (urllib.error.URLError, RuntimeError, json.JSONDecodeError, TimeoutError):
+    if token:
+        try:
+            body = steam_get("/IEconDOTA2_570/GetHeroes/v1/", {"key": token, "language": "ru"})
+        except (urllib.error.URLError, RuntimeError, json.JSONDecodeError, TimeoutError):
+            body = {}
+        for hero in ((body.get("result") or {}).get("heroes") or []):
+            if isinstance(hero, dict):
+                remember_hero(hero.get("id"), hero.get("localized_name"), hero.get("name"))
+    if _hero_names:
         return _hero_names
-    for hero in ((body.get("result") or {}).get("heroes") or []):
-        hero_id = hero.get("id")
-        name = hero.get("localized_name")
-        if isinstance(hero_id, int) and name:
-            _hero_names[hero_id] = name
+    request = urllib.request.Request(
+        "https://api.opendota.com/api/heroes",
+        headers={"Accept": "application/json", "User-Agent": "dotaprobezos/0.1"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            rows = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return _hero_names
+    if isinstance(rows, list):
+        for hero in rows:
+            if isinstance(hero, dict):
+                remember_hero(hero.get("id"), hero.get("localized_name"), hero.get("name"))
     return _hero_names
 
 
@@ -359,6 +385,7 @@ def player_view(raw: dict, names: dict[int, str], heroes: dict[int, str]) -> dic
     return {
         "name": names.get(account_id) or "",
         "hero": heroes.get(hero_id) or "",
+        "hero_slug": _hero_slugs.get(hero_id) if isinstance(hero_id, int) else "",
         "kills": raw.get("kills"),
         "deaths": raw.get("deaths"),
         "assists": raw.get("assists"),
@@ -626,6 +653,7 @@ def history_player(player: dict, heroes: dict[int, str]) -> dict:
     return {
         "name": player.get("personaname") or "",
         "hero": heroes.get(hero_id) or "",
+        "hero_slug": _hero_slugs.get(hero_id) if isinstance(hero_id, int) else "",
         "kills": player.get("kills"),
         "deaths": player.get("deaths"),
         "assists": player.get("assists"),

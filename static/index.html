@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/styles.css?v=17" />
+    <link rel="stylesheet" href="/styles.css?v=18" />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
@@ -19,8 +19,8 @@
       <nav class="nav" aria-label="Основная навигация">
         <button class="active" data-page="schedule" type="button">Матчи</button>
         <button type="button" data-soon="Турниры">Турниры</button>
-        <button type="button" data-soon="Команды">Команды</button>
-        <button type="button" data-soon="Игроки">Игроки</button>
+        <button type="button" data-page="teams">Команды</button>
+        <button type="button" data-page="players">Игроки</button>
         <button type="button" data-soon="Герои">Герои</button>
         <button type="button" data-soon="Аналитика">Аналитика</button>
       </nav>
@@ -74,13 +74,21 @@
         <button class="button" id="sheet-close" type="button" style="margin-bottom: 12px">← К списку матчей</button>
         <div id="sheet-body"></div>
       </section>
+
+      <section id="teams" class="page">
+        <div id="teams-body"></div>
+      </section>
+
+      <section id="players" class="page">
+        <div id="players-body"></div>
+      </section>
     </main>
     <nav class="mobile-nav">
       <button class="active" type="button" data-page="schedule"><span>⚔</span>Матчи</button>
-      <button type="button" data-soon="Команды"><span>◈</span>Команды</button>
-      <button type="button" data-soon="Игроки"><span>♙</span>Игроки</button>
+      <button type="button" data-page="teams"><span>◈</span>Команды</button>
+      <button type="button" data-page="players"><span>♙</span>Игроки</button>
     </nav>
     <div class="toast" id="toast"></div>
-    <script src="/app.js?v=17"></script>
+    <script src="/app.js?v=18"></script>
   </body>
 </html>

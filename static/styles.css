@@ -1345,12 +1345,103 @@ button.res {
 }
 .player {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) 4.2em 3.2em 2.8em 2.8em 3.2em;
-  gap: 4px;
+  grid-template-columns: minmax(0, 1.5fr) 5.2em 3.4em 2.6em 3.4em;
+  gap: 6px;
   align-items: center;
-  padding: 6px 0;
+  width: 100%;
+  padding: 7px 0;
+  border: 0;
   border-bottom: 1px solid #243246;
+  background: transparent;
+  text-align: left;
   font-size: 12px;
+}
+.hero-photo-wrap {
+  position: relative;
+  width: 42px;
+  height: 48px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: linear-gradient(160deg, #31465f, #172433);
+  flex: none;
+}
+.hero-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  display: block;
+}
+.hero-photo-wrap i {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(8, 12, 18, 0.88);
+  color: #f4f7fb;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  text-align: center;
+}
+.player-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.wl-k {
+  color: var(--text);
+  font-weight: 800;
+}
+.wl-d {
+  color: var(--red);
+  font-weight: 800;
+}
+.wl-a {
+  color: #9eb0c6;
+}
+.player-gold {
+  color: #f0c14a;
+  font-weight: 800;
+}
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+}
+button.roster-card {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.team-banner .face.photo {
+  width: 76px;
+  height: 76px;
+  border-radius: 18px;
+  font-size: 18px;
+}
+.player-pick {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.face.photo {
+  padding: 0;
+  overflow: hidden;
+  background: #172433;
+}
+.face.photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 16%;
 }
 .player-cols {
   color: var(--muted);

@@ -37,6 +37,11 @@ const state = {
   filter: "all",
   day: todayKey(),
   openId: null,
+  page: "schedule",
+  teamKey: null,
+  playerKey: null,
+  people: new Map(),
+  peopleReady: false,
   cal: new Date(),
 };
 
@@ -304,13 +309,47 @@ function paint() {
   });
 }
 
-function showSchedule() {
-  state.openId = null;
-  scheduleEl.classList.add("active");
-  sheetEl.classList.remove("active");
-  document.querySelector(".hero").hidden = false;
+function showPage(id) {
+  state.page = id;
+  if (id !== "match") state.openId = null;
+  for (const page of document.querySelectorAll(".page")) {
+    page.classList.toggle("active", page.id === id);
+  }
+  document.querySelectorAll("[data-page]").forEach((button) => {
+    const on = button.dataset.page === id || (id === "match" && button.dataset.page === "schedule");
+    button.classList.toggle("active", on);
+  });
+  document.querySelector(".hero").hidden = id !== "schedule";
   document.body.style.overflow = "";
-  tg?.BackButton?.hide?.();
+  if (id === "schedule" && !state.teamKey && !state.playerKey) tg?.BackButton?.hide?.();
+  else tg?.BackButton?.show?.();
+  window.scrollTo(0, 0);
+}
+
+function showSchedule() {
+  state.teamKey = null;
+  state.playerKey = null;
+  showPage("schedule");
+}
+
+function goBack() {
+  if (state.page === "match") {
+    showSchedule();
+    return;
+  }
+  if (state.page === "teams" && state.teamKey) {
+    state.teamKey = null;
+    renderTeams();
+    tg?.BackButton?.show?.();
+    return;
+  }
+  if (state.page === "players" && state.playerKey) {
+    state.playerKey = null;
+    renderPlayers();
+    tg?.BackButton?.show?.();
+    return;
+  }
+  showSchedule();
 }
 
 function gold(value) {
@@ -326,20 +365,64 @@ function creepStat(player) {
   return `${player.last_hits}/${player.denies}`;
 }
 
-function playerLine(player) {
-  const row = el("div", "player");
+function heroPhoto(player, large) {
+  const wrap = el("span", large ? "face photo" : "hero-photo-wrap");
+  if (player.hero_slug) {
+    const img = document.createElement("img");
+    if (!large) img.className = "hero-photo";
+    img.alt = player.hero || "";
+    img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${player.hero_slug}.png`;
+    img.addEventListener("error", () => img.remove());
+    wrap.append(img);
+  } else {
+    wrap.append(document.createTextNode((player.hero || player.name || "?").slice(0, 2)));
+  }
+  if (!large && player.level) wrap.append(el("i", null, String(player.level)));
+  return wrap;
+}
+
+function kdaNode(player) {
+  const node = el("span", "player-kda");
+  node.append(
+    el("span", "wl-k", String(player.kills ?? 0)),
+    document.createTextNode("/"),
+    el("span", "wl-d", String(player.deaths ?? 0)),
+    document.createTextNode("/"),
+    el("span", "wl-a", String(player.assists ?? 0)),
+  );
+  return node;
+}
+
+function rememberPlayer(player, teamName, match) {
+  if (!player?.name) return;
+  const source = match || findOpenMatch();
+  const key = `${player.name.toLowerCase()}|${(teamName || "").toLowerCase()}`;
+  const prev = state.people.get(key);
+  state.people.set(key, {
+    ...player,
+    team: teamName || "",
+    matchId: source?.id ?? prev?.matchId ?? null,
+    tournament: source?.tournament || prev?.tournament || "",
+  });
+}
+
+function playerLine(player, sideName) {
+  rememberPlayer(player, sideName);
+  const row = el("button", "player");
+  row.type = "button";
   const who = el("div", "player-who");
-  who.append(el("span", "player-name", player.name || "Игрок"));
-  who.append(el("span", "player-hero", player.hero || "герой не выбран"));
-  const kda = [player.kills, player.deaths, player.assists].map((part) => part ?? 0).join(" / ");
+  const text = el("div");
+  text.append(el("span", "player-name", player.name || "Игрок"));
+  text.append(el("span", "player-hero", player.hero || "герой не выбран"));
+  who.append(heroPhoto(player), text);
   row.append(
     who,
-    el("span", "player-kda", kda),
+    kdaNode(player),
     el("span", "player-cs", creepStat(player)),
     el("span", "player-gpm", player.gpm == null ? "" : String(player.gpm)),
-    el("span", "player-xpm", player.xpm == null ? "" : String(player.xpm)),
     el("span", "player-gold", gold(player.net_worth)),
   );
+  row.addEventListener("click", () => openPlayer(player, sideName));
   return row;
 }
 
@@ -348,9 +431,9 @@ function boardSide(side) {
   const title = el("p", "board-title");
   title.append(el("span", null, side.name || "Команда"), el("span", null, side.score == null ? "" : String(side.score)));
   const heads = el("div", "player player-cols");
-  for (const label of ["Игрок", "KDA", "КС", "GPM", "XPM", "NW"]) heads.append(el("span", null, label));
+  for (const label of ["Игрок", "KDA", "КС", "GPM", "NW"]) heads.append(el("span", null, label));
   block.append(title, heads);
-  for (const player of side.players || []) block.append(playerLine(player));
+  for (const player of side.players || []) block.append(playerLine(player, side.name));
   return block;
 }
 
@@ -452,11 +535,8 @@ function openMatch(match) {
   holder.append(el("p", "hint", "Собираю статистику карт…"));
   feature.append(teams, el("div", "card-title", "Карты"), holder);
   sheetBody.append(head, feature);
-  scheduleEl.classList.remove("active");
-  sheetEl.classList.add("active");
-  document.querySelector(".hero").hidden = true;
-  window.scrollTo({ top: 0, behavior: "smooth" });
-  tg?.BackButton?.show?.();
+  showPage("match");
+  state.openId = match.id;
   fetchMaps(match).then((maps) => {
     if (state.openId !== match.id) return;
     renderMapStats(holder, maps, keep);
@@ -485,7 +565,7 @@ async function load({ quiet = false } = {}) {
   }
   const matchOpen = sheetEl.classList.contains("active");
   paint();
-  if (matchOpen) {
+  if (matchOpen && state.page === "match") {
     scheduleEl.classList.remove("active");
     sheetEl.classList.add("active");
     const opened = findOpenMatch();
@@ -502,6 +582,234 @@ async function load({ quiet = false } = {}) {
       if (state.openId === opened.id) renderMapStats(holder, maps, selected);
     }
   }
+}
+
+function teamKeyOf(team) {
+  if (!team?.name || team.name === "TBD") return "";
+  return team.id != null ? `id:${team.id}` : `name:${String(team.name).toLowerCase()}`;
+}
+
+function teamGroups() {
+  const groups = new Map();
+  for (const match of allCards()) {
+    for (const team of match.teams || []) {
+      const key = teamKeyOf(team);
+      if (!key) continue;
+      if (!groups.has(key)) groups.set(key, { team, matches: [] });
+      const group = groups.get(key);
+      if (!group.matches.some((item) => item.id === match.id)) group.matches.push(match);
+    }
+  }
+  return [...groups.entries()].sort((a, b) => a[1].team.name.localeCompare(b[1].team.name, "ru"));
+}
+
+function seriesResult(team, match) {
+  if (match.status !== "finished") return "";
+  const mine = (match.teams || []).find((item) => teamKeyOf(item) === teamKeyOf(team));
+  const other = (match.teams || []).find((item) => item !== mine);
+  if (!mine || !other) return "";
+  if ((mine.score ?? 0) > (other.score ?? 0)) return "win";
+  if ((mine.score ?? 0) < (other.score ?? 0)) return "loss";
+  return "";
+}
+
+function renderTeams() {
+  const root = document.querySelector("#teams-body");
+  root.replaceChildren();
+  const groups = teamGroups();
+  const picked = state.teamKey ? groups.find(([key]) => key === state.teamKey) : null;
+  if (picked) {
+    renderTeamDetail(root, picked[1]);
+    return;
+  }
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Команды"));
+  titles.append(el("p", null, "Команды из текущего расписания"));
+  head.append(titles);
+  const grid = el("div", "team-grid");
+  for (const [key, group] of groups) {
+    const card = el("button", "roster-card");
+    card.type = "button";
+    card.append(crest(group.team, "sm"), el("b", null, group.team.name), el("small", null, `${group.matches.length} матч.`));
+    card.addEventListener("click", () => {
+      state.teamKey = key;
+      renderTeams();
+    });
+    grid.append(card);
+  }
+  root.append(head, grid);
+  if (!groups.length) root.append(el("p", "hint", "Команды появятся вместе с расписанием."));
+}
+
+function renderTeamDetail(root, group) {
+  const team = group.team;
+  const finished = group.matches.filter((match) => match.status === "finished");
+  const wins = finished.filter((match) => seriesResult(team, match) === "win").length;
+  const losses = finished.filter((match) => seriesResult(team, match) === "loss").length;
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Профиль команды"));
+  titles.append(el("p", null, "Матчи из текущей ленты"));
+  head.append(titles);
+  const back = el("button", "button", "← Все команды");
+  back.type = "button";
+  back.style.marginBottom = "12px";
+  back.addEventListener("click", () => {
+    state.teamKey = null;
+    renderTeams();
+  });
+  const banner = el("div", "team-banner");
+  const info = el("div");
+  info.append(el("div", "eyebrow", "Команда"));
+  info.append(el("h2", null, team.name));
+  if (team.acronym) info.append(el("p", null, team.acronym));
+  banner.append(crest(team, ""), info);
+  const tiles = el("div", "stats-tiles");
+  tiles.style.margin = "12px 0";
+  for (const [label, value] of [["Матчей", group.matches.length], ["Побед", wins], ["Поражений", losses]]) {
+    const tile = el("div", "tile");
+    tile.append(el("span", null, label), el("strong", null, String(value)));
+    tiles.append(tile);
+  }
+  const card = el("article", "card");
+  card.append(el("div", "card-title", "Матчи"));
+  const table = document.createElement("table");
+  const headRow = document.createElement("tr");
+  for (const label of ["Соперник", "Счёт", "Результат", "Время"]) headRow.append(el("th", null, label));
+  const thead = document.createElement("thead");
+  thead.append(headRow);
+  const tbody = document.createElement("tbody");
+  const rows = [...group.matches].sort((a, b) => new Date(b.scheduled_at || 0) - new Date(a.scheduled_at || 0));
+  for (const match of rows) {
+    const mine = (match.teams || []).find((item) => teamKeyOf(item) === teamKeyOf(team));
+    const foe = (match.teams || []).find((item) => item !== mine) || { name: "—" };
+    const outcome = seriesResult(team, match);
+    const tr = document.createElement("tr");
+    tr.append(el("td", null, foe.name || "—"));
+    tr.append(el("td", null, match.status === "not_started" || match.status === "postponed" ? "– : –" : `${mine?.score ?? 0} : ${foe.score ?? 0}`));
+    const word = outcome === "win" ? "Победа" : outcome === "loss" ? "Поражение" : match.status === "running" ? "LIVE" : "Скоро";
+    tr.append(el("td", outcome === "win" ? "win" : outcome === "loss" ? "loss" : "", word));
+    tr.append(el("td", null, formatTime(match.scheduled_at)));
+    tr.style.cursor = "pointer";
+    tr.addEventListener("click", () => openMatch(match));
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  const wrap = el("div", "table-wrap");
+  wrap.append(table);
+  card.append(wrap);
+  root.append(head, back, banner, tiles, card);
+}
+
+function openPlayer(player, teamName) {
+  rememberPlayer(player, teamName || player.team || "");
+  state.playerKey = `${player.name.toLowerCase()}|${(teamName || player.team || "").toLowerCase()}`;
+  showPage("players");
+  renderPlayers();
+}
+
+function renderPlayers() {
+  const root = document.querySelector("#players-body");
+  root.replaceChildren();
+  if (state.playerKey && state.people.has(state.playerKey)) {
+    renderPlayerDetail(root, state.people.get(state.playerKey));
+    return;
+  }
+  state.playerKey = null;
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Игроки"));
+  titles.append(el("p", null, "Игроки с карт, где уже есть статистика"));
+  head.append(titles);
+  const card = el("article", "card");
+  const people = [...state.people.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, "ru"));
+  if (!people.length) {
+    card.append(el("p", "hint", state.peopleLoading ? "Собираю игроков с последних карт…" : "Пока нет игроков со статистикой."));
+  }
+  for (const [key, person] of people) {
+    const row = el("button", "mini-player player-pick");
+    row.type = "button";
+    const text = el("div");
+    text.append(el("b", null, person.name));
+    text.append(el("small", null, [person.team, person.hero].filter(Boolean).join(" · ")));
+    const right = el("div", "right");
+    right.append(el("b", null, `${person.kills ?? 0}/${person.deaths ?? 0}/${person.assists ?? 0}`));
+    row.append(heroPhoto(person), text, right);
+    row.addEventListener("click", () => {
+      state.playerKey = key;
+      renderPlayers();
+    });
+    card.append(row);
+  }
+  root.append(head, card);
+}
+
+function renderPlayerDetail(root, person) {
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Профиль игрока"));
+  titles.append(el("p", null, "Цифры с последней карты в статистике"));
+  head.append(titles);
+  const back = el("button", "button", "← Все игроки");
+  back.type = "button";
+  back.style.marginBottom = "12px";
+  back.addEventListener("click", () => {
+    state.playerKey = null;
+    renderPlayers();
+  });
+  const banner = el("div", "team-banner");
+  const info = el("div");
+  info.append(el("div", "eyebrow", [person.team, person.hero].filter(Boolean).join(" · ") || "Игрок"));
+  info.append(el("h2", null, person.name));
+  if (person.tournament) info.append(el("p", null, person.tournament));
+  banner.append(heroPhoto(person, true), info);
+  const tiles = el("div", "stats-tiles");
+  tiles.style.marginTop = "12px";
+  const kda = `${person.kills ?? 0}/${person.deaths ?? 0}/${person.assists ?? 0}`;
+  for (const [label, value] of [
+    ["KDA", kda],
+    ["GPM", person.gpm ?? "—"],
+    ["Золото", gold(person.net_worth) || "—"],
+    ["Крипы", creepStat(person) || "—"],
+  ]) {
+    const tile = el("div", "tile");
+    tile.append(el("span", null, label), el("strong", null, String(value)));
+    tiles.append(tile);
+  }
+  root.append(head, back, banner, tiles);
+  if (person.matchId != null) {
+    const jump = el("button", "button", "Открыть матч");
+    jump.type = "button";
+    jump.style.marginTop = "12px";
+    jump.addEventListener("click", () => {
+      const match = allCards().find((item) => item.id === person.matchId);
+      if (match) openMatch(match);
+    });
+    root.append(jump);
+  }
+}
+
+async function ensurePlayers() {
+  if (state.peopleReady || state.peopleLoading) return;
+  state.peopleLoading = true;
+  const finished = allCards()
+    .filter((match) => match.status === "finished")
+    .sort((a, b) => new Date(b.scheduled_at || 0) - new Date(a.scheduled_at || 0))
+    .slice(0, 4);
+  for (const match of finished) {
+    const maps = await fetchMaps(match);
+    for (const game of maps) {
+      if (!game.live) continue;
+      for (const side of [game.live.radiant, game.live.dire]) {
+        for (const player of side?.players || []) rememberPlayer(player, side?.name || "", match);
+      }
+    }
+    if (state.page === "players" && !state.playerKey) renderPlayers();
+  }
+  state.peopleLoading = false;
+  state.peopleReady = true;
+  if (state.page === "players" && !state.playerKey) renderPlayers();
 }
 
 document.querySelector("#brandHome").addEventListener("click", (event) => {
@@ -526,11 +834,26 @@ document.querySelectorAll("[data-filter]").forEach((button) => {
     paint();
   });
 });
+document.querySelectorAll("[data-page]").forEach((button) => {
+  button.addEventListener("click", () => {
+    state.teamKey = null;
+    state.playerKey = null;
+    if (button.dataset.page === "schedule") showSchedule();
+    else if (button.dataset.page === "teams") {
+      showPage("teams");
+      renderTeams();
+    } else if (button.dataset.page === "players") {
+      showPage("players");
+      renderPlayers();
+      ensurePlayers();
+    }
+  });
+});
 document.querySelectorAll("[data-soon]").forEach((button) => {
   button.addEventListener("click", () => toast(`${button.dataset.soon} — скоро`));
 });
 document.querySelector("#search").addEventListener("click", () => toast("Поиск появится в следующем обновлении"));
-tg?.BackButton?.onClick?.(showSchedule);
+tg?.BackButton?.onClick?.(goBack);
 setInterval(() => {
   if (!document.hidden) load({ quiet: true });
 }, 15000);
