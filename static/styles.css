@@ -178,7 +178,16 @@ a {
   display: none;
 }
 .page.active {
+  animation: page-in 0.28s ease;
   display: block;
+}
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
 }
 .section-head {
   display: flex;
@@ -805,16 +814,46 @@ td {
 }
 .mcard {
   display: grid;
-  grid-template-columns: 130px 1fr 64px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 6px 10px;
+  gap: 2px 8px;
   background: linear-gradient(145deg, #142031, #101925);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 16px 18px 12px;
-  margin-bottom: 12px;
+  padding: 10px 12px 8px;
+  margin-bottom: 10px;
   cursor: pointer;
-  transition: 0.2s;
+  animation: card-in 0.32s ease both;
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.mcard:nth-child(2) { animation-delay: 0.03s; }
+.mcard:nth-child(3) { animation-delay: 0.06s; }
+.mcard:nth-child(4) { animation-delay: 0.09s; }
+.mcard:nth-child(5) { animation-delay: 0.12s; }
+.m-mid {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  min-width: 74px;
+}
+.mcard .crest {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.mcard .team b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.bo-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
 }
 .mcard:hover {
   border-color: #456079;
@@ -890,9 +929,10 @@ td {
   border-radius: 9px;
 }
 .m-score {
-  font-size: 30px;
+  font-size: 22px;
+  line-height: 1.1;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
 }
 .m-score span {
   color: var(--lime);
@@ -900,15 +940,10 @@ td {
 .m-score.none {
   color: var(--muted);
 }
-.mcard .pill {
-  justify-self: end;
-  align-self: start;
-}
 .m-foot {
-  grid-column: 2;
-  grid-row: 2;
+  grid-column: 1 / -1;
   text-align: center;
-  font-size: 12px;
+  font-size: 11px;
   color: #c3cfdd;
 }
 .empty {
@@ -1227,6 +1262,7 @@ button.res {
     padding: 8px 6px;
     border-radius: 22px;
     color: rgba(244, 247, 251, 0.72);
+    transition: background 0.25s ease, color 0.25s ease, transform 0.15s ease;
   }
   .mobile-nav button span:first-child {
     font-size: 18px;
@@ -1287,37 +1323,11 @@ button.res {
   .hero p {
     font-size: 13px;
   }
-  .date-row .next-btn {
-    display: none;
-  }
   .date-chips button {
-    min-width: 96px;
+    min-width: 84px;
   }
-  .mcard {
-    grid-template-columns: 1fr auto;
-    padding: 14px;
-  }
-  .m-status {
-    grid-row: auto;
-    grid-column: 1;
-    justify-items: start;
-    align-self: center;
-  }
-  .mcard .pill {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .m-teams {
-    grid-column: 1 / -1;
-    grid-row: auto;
-    order: 3;
-    padding: 8px 0 2px;
-  }
-  .m-foot {
-    grid-column: 1 / -1;
-    grid-row: auto;
-    order: 4;
-    text-align: center;
+  .m-score {
+    font-size: 20px;
   }
   .res-grid {
     grid-template-columns: 1fr 1fr;
@@ -1588,6 +1598,13 @@ button.rank-row {
   border-radius: 999px;
   padding: 8px 14px;
   font-weight: 700;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+.chip-filter:active,
+.mobile-nav button:active,
+.next-btn:active,
+.date-chips button:active {
+  transform: scale(0.96);
 }
 .chip-filter.active {
   background: var(--lime);

@@ -182,7 +182,7 @@ def load_live(token: str) -> list[dict]:
     past = fetch_list(
         token,
         "/dota2/matches/past",
-        {"per_page": 50, "sort": "-scheduled_at"},
+        {"per_page": 100, "sort": "-scheduled_at"},
     )
     by_id = {}
     for match in past + upcoming + running:
@@ -706,8 +706,12 @@ def team_ids_for(name: str) -> set[int]:
     return {team_id for team_id, team_name in _steam_teams.items() if names_match(team_name, name)}
 
 
+_opendota_lock = threading.Lock()
+
+
 def opendota_match(match_id: int) -> dict | None:
-    cached = _opendota_cache.get(match_id)
+    with _opendota_lock:
+        cached = _opendota_cache.get(match_id)
     if cached:
         return cached
     request = urllib.request.Request(
@@ -726,7 +730,8 @@ def opendota_match(match_id: int) -> dict | None:
         name = (data.get(side) or "").strip()
         if isinstance(team_id, int) and name:
             _steam_teams[team_id] = name
-    _opendota_cache[match_id] = data
+    with _opendota_lock:
+        _opendota_cache[match_id] = data
     return data
 
 
@@ -786,6 +791,19 @@ def winner_name(match: dict, winner_id) -> str:
 
 
 def series_maps(match: dict) -> list[dict]:
+    key = str(match.get("id"))
+    cached = _maps_cache.get(key)
+    now = time.time()
+    ttl = 15 if match.get("status") == "running" else 180
+    if cached and now - cached["at"] < ttl and cached.get("rows"):
+        return cached["rows"]
+    rows = build_series_maps(match)
+    if rows:
+        _maps_cache[key] = {"at": now, "rows": rows}
+    return rows
+
+
+def build_series_maps(match: dict) -> list[dict]:
     token = os.environ.get("STEAM_API_KEY", "").strip()
     heroes = hero_names(token) if token else {}
     if token:
@@ -830,16 +848,20 @@ def series_maps(match: dict) -> list[dict]:
         if row.get("match_id") not in have:
             chosen.append(row)
             have.add(row.get("match_id"))
-    finished = []
-    for row in sorted(chosen, key=lambda item: item.get("start_time") or 0):
+    ordered = sorted(chosen, key=lambda item: item.get("start_time") or 0)
+
+    def board_for(row: dict) -> dict | None:
         data = opendota_match(row["match_id"])
         if not data:
-            continue
+            return None
         board = history_board(data, heroes)
         board["match_id"] = row["match_id"]
         if not sides_match(board, left, right):
-            continue
-        finished.append(board)
+            return None
+        return board
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        finished = [board for board in pool.map(board_for, ordered) if board]
     live = match.get("live")
     live_id = (live or {}).get("match_id")
     if live_id:
@@ -935,18 +957,50 @@ def valve_teams() -> list[dict]:
     return _rank_teams["rows"]
 
 
+# Старые карточки OpenDota, которые уже не являются текущей командой.
+REPLACED_TEAMS = {
+    9572001: 9824702,  # TEAM VISION -> PARIVISION
+    10150538: 15,  # пустая LGD -> действующая LGD
+}
+NAME_ALIASES = {
+    "vision": 9824702,
+    "vsn": 9824702,
+    "parivision": 9824702,
+    "pv": 9824702,
+}
+
+
+def team_by_id(team_id: int) -> dict | None:
+    team_id = REPLACED_TEAMS.get(team_id, team_id)
+    return next((row for row in valve_teams() if row["id"] == team_id), None)
+
+
 def catalog_team(name: str) -> dict | None:
     target = norm_name(name)
     if len(target) < 3:
         return None
-    tagged = None
-    for row in valve_teams():
-        if norm_name(row["name"]) == target:
-            return row
-        tag = norm_name(row.get("tag"))
-        if tag and len(tag) >= 3 and tag == target:
-            tagged = tagged or row
-    return tagged
+    alias = NAME_ALIASES.get(target)
+    if alias:
+        found = team_by_id(alias)
+        if found:
+            return found
+    exact = [
+        row
+        for row in valve_teams()
+        if row["id"] not in REPLACED_TEAMS and norm_name(row["name"]) == target
+    ]
+    if exact:
+        exact.sort(key=lambda row: row.get("last") or 0, reverse=True)
+        return exact[0]
+    tagged = [
+        row
+        for row in valve_teams()
+        if row["id"] not in REPLACED_TEAMS and norm_name(row.get("tag")) == target and len(target) >= 3
+    ]
+    if not tagged:
+        return None
+    tagged.sort(key=lambda row: row.get("last") or 0, reverse=True)
+    return tagged[0]
 
 
 def team_match_rows(team_id: int) -> list[dict]:
@@ -1000,6 +1054,8 @@ def active_teams() -> list[dict]:
     fresh = []
     for row in valve_teams():
         last = row.get("last") or 0
+        if row["id"] in REPLACED_TEAMS:
+            continue
         if isinstance(last, int) and last > 0 and now - last <= FRESH_TEAM_SECONDS:
             fresh.append(row)
     ranked = []
@@ -1096,14 +1152,19 @@ def load_division(division: str) -> dict:
         if len(rows) >= 300 or not isinstance(rank, int):
             continue
         pro = match_pro(name, tag)
+        raw_team = item.get("team_id")
+        team_id = raw_team if isinstance(raw_team, int) else None
+        club = team_by_id(team_id) if team_id else None
+        if club is None and tag:
+            club = catalog_team(tag)
         rows.append(
             {
                 "rank": rank,
                 "name": name,
-                "team_tag": tag,
+                "team_tag": (club or {}).get("tag") or tag,
                 "account_id": pro.get("account_id") if pro else None,
-                "avatar": (pro or {}).get("avatarfull") or "",
-                "team": (pro or {}).get("team_name") or "",
+                "logo": (club or {}).get("logo") or "",
+                "team": (club or {}).get("name") or (pro or {}).get("team_name") or "",
             }
         )
     stored = {"at": time.time(), "rows": rows, "index": index}
@@ -1118,7 +1179,8 @@ def warm_ladder() -> None:
 
 
 def ladder_place(name: str, tag: str) -> int | None:
-    warm_ladder()
+    if "europe" not in _ladder:
+        load_division("europe")
     target = (norm_name(name), norm_name(tag))
     best = None
     for division in DIVISIONS:
@@ -1178,7 +1240,6 @@ def roster_cards(team_id: int, tag: str, with_heroes: bool) -> list[dict]:
     book = pro_book()
     token = os.environ.get("STEAM_API_KEY", "").strip()
     names = hero_names(token) if with_heroes else {}
-    warm_ladder()
 
     def one(player: dict) -> dict:
         account = player["account_id"]
@@ -1246,8 +1307,17 @@ def replay_view(match_id: int) -> dict | None:
     }
 
 
+_team_pages: dict[int, dict] = {}
+_maps_cache: dict[str, dict] = {}
+
+
 def team_page(team_id: int) -> dict | None:
-    base = next((row for row in valve_teams() if row["id"] == team_id), None)
+    team_id = REPLACED_TEAMS.get(team_id, team_id)
+    cached = _team_pages.get(team_id)
+    now = time.time()
+    if cached and now - cached["at"] < 900:
+        return cached["body"]
+    base = team_by_id(team_id)
     if not base:
         return None
     shown = next((row for row in active_teams() if row["id"] == team_id), base)
@@ -1273,13 +1343,15 @@ def team_page(team_id: int) -> dict | None:
     wins = base["wins"] or 0
     losses = base["losses"] or 0
     total = wins + losses
-    return {
+    body = {
         "team": {**base, "rank": shown.get("rank") or base.get("rank")},
         "winrate": round(100 * wins / total) if total else 0,
         "roster": roster,
         "matches": results,
         "form": [1 if item["result"] == "win" else 0 for item in reversed(results)],
     }
+    _team_pages[team_id] = {"at": now, "body": body}
+    return body
 
 
 _player_list = {"at": 0.0, "rows": []}
@@ -1325,10 +1397,15 @@ def player_page(account_id: int) -> dict | None:
     if cached and now - cached["at"] < 600:
         return cached["body"]
     try:
-        profile_body = opendota_get(f"/api/players/{account_id}")
-        record = opendota_get(f"/api/players/{account_id}/wl")
-        recent = opendota_get(f"/api/players/{account_id}/recentMatches")
-        heroes = opendota_get(f"/api/players/{account_id}/heroes")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            profile_job = pool.submit(opendota_get, f"/api/players/{account_id}")
+            record_job = pool.submit(opendota_get, f"/api/players/{account_id}/wl")
+            recent_job = pool.submit(opendota_get, f"/api/players/{account_id}/recentMatches")
+            heroes_job = pool.submit(opendota_get, f"/api/players/{account_id}/heroes")
+            profile_body = profile_job.result()
+            record = record_job.result()
+            recent = recent_job.result()
+            heroes = heroes_job.result()
     except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
         return cached["body"] if cached else None
     profile = profile_body.get("profile") if isinstance(profile_body, dict) else {}
@@ -1563,8 +1640,89 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{self.address_string()} {fmt % args}")
 
 
+def disk_load(name: str) -> dict | None:
+    path = ROOT / "cache" / name
+    try:
+        body = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def disk_store(name: str, body: dict) -> None:
+    folder = ROOT / "cache"
+    try:
+        folder.mkdir(exist_ok=True)
+        temporary = folder / f"{name}.tmp"
+        temporary.write_text(json.dumps(body))
+        temporary.replace(folder / name)
+    except OSError:
+        return
+
+
+def hydrate_caches() -> None:
+    now = time.time()
+    saved_teams = disk_load("teams.json")
+    if saved_teams and saved_teams.get("rows") and now - float(saved_teams.get("at") or 0) < 6 * 3600:
+        _rank_teams.update(at=float(saved_teams.get("at") or 0), rows=saved_teams["rows"])
+    saved_pros = disk_load("pros.json")
+    if saved_pros and saved_pros.get("by_account") and now - float(saved_pros.get("at") or 0) < 6 * 3600:
+        by_account = {int(key): value for key, value in saved_pros["by_account"].items()}
+        by_name_tag = {}
+        by_name: dict[str, list] = {}
+        for player in by_account.values():
+            name = norm_name(player.get("name"))
+            tag = norm_name(player.get("team_tag"))
+            if name:
+                by_name_tag[(name, tag)] = player
+                by_name.setdefault(name, []).append(player)
+        _pros.update(at=float(saved_pros.get("at") or 0), by_account=by_account, by_name_tag=by_name_tag, by_name=by_name)
+    for division in ("europe",):
+        saved = disk_load(f"ladder-{division}.json")
+        if saved and saved.get("rows") and now - float(saved.get("at") or 0) < 6 * 3600:
+            index = {tuple(key): rank for key, rank in (saved.get("index") or [])}
+            _ladder[division] = {"at": float(saved.get("at") or 0), "rows": saved["rows"], "index": index}
+
+
+def remember_disk() -> None:
+    if _rank_teams["rows"]:
+        disk_store("teams.json", {"at": _rank_teams["at"], "rows": _rank_teams["rows"]})
+    if _pros["by_account"]:
+        disk_store(
+            "pros.json",
+            {"at": _pros["at"], "by_account": {str(key): value for key, value in _pros["by_account"].items()}},
+        )
+    for division, book in list(_ladder.items()):
+        if not book.get("rows"):
+            continue
+        disk_store(
+            f"ladder-{division}.json",
+            {
+                "at": book["at"],
+                "rows": book["rows"],
+                "index": [[list(key), rank] for key, rank in book.get("index", {}).items()],
+            },
+        )
+
+
+def warm_shared() -> None:
+    try:
+        valve_teams()
+        pro_book()
+        load_division("europe")
+        token = os.environ.get("STEAM_API_KEY", "").strip()
+        if token:
+            hero_names(token)
+        item_slugs()
+        remember_disk()
+    except Exception:
+        return
+
+
 def main() -> None:
     load_env()
+    hydrate_caches()
+    threading.Thread(target=warm_shared, daemon=True).start()
     port = int(os.environ.get("PORT", str(PORT)))
     host = os.environ.get("HOST", "0.0.0.0" if "PORT" in os.environ else HOST)
     server = ThreadingHTTPServer((host, port), Handler)

@@ -45,6 +45,8 @@ const state = {
   returnTo: null,
   division: "europe",
   ladderLimit: 100,
+  listStamp: "",
+  scrolledDay: "",
   people: new Map(),
   peopleReady: false,
   cal: new Date(),
@@ -168,25 +170,6 @@ function matchCard(match) {
   const kind = cardKind(match);
   const card = el("article", `mcard${kind === "live" ? " live" : ""}${kind === "done" ? " done" : ""}`);
   card.dataset.id = String(match.id);
-  const status = el("div", "m-status");
-  if (kind === "live") {
-    status.append(el("b", "live-t", "LIVE"));
-    status.append(el("span", null, match.map ? `Карта ${match.map} из ${match.bo}` : "Идёт карта"));
-    const prog = el("div", "prog");
-    const total = Math.max(1, Math.min(match.bo || 1, 5));
-    const current = match.map || 1;
-    for (let index = 1; index <= total; index += 1) {
-      prog.append(el("i", index <= current ? "on" : ""));
-    }
-    status.append(prog);
-  } else if (kind === "done") {
-    status.append(el("b", "ok-t", "Завершён"));
-    status.append(el("span", null, formatTime(match.scheduled_at)));
-  } else {
-    status.append(el("span", "time-t", formatTime(match.scheduled_at)));
-    status.append(el("span", null, "МСК"));
-  }
-  const teams = el("div", "m-teams");
   const [left, right] = match.teams;
   const score = centerMark(match);
   const scoreNode = el("div", score ? "m-score" : "m-score none");
@@ -195,14 +178,17 @@ function matchCard(match) {
   } else {
     scoreNode.textContent = "– : –";
   }
+  const mid = el("div", "m-mid");
+  if (kind === "live") mid.append(el("b", "live-t", "LIVE"));
+  else mid.append(el("span", kind === "done" ? "ok-t" : "time-t", formatTime(match.scheduled_at)));
+  mid.append(scoreNode, el("span", "bo-label", `BO${match.bo}`));
   const leftTeam = el("div", "team");
   leftTeam.append(crest(left, "sm"), el("b", null, left.name));
   const rightTeam = el("div", "team");
   rightTeam.append(crest(right, "sm"), el("b", null, right.name));
-  teams.append(leftTeam, scoreNode, rightTeam);
   const footBits = [match.tournament];
   if (match.stage) footBits.push(match.stage);
-  card.append(status, teams, el("span", "pill", `BO${match.bo}`), el("div", "m-foot", footBits.filter(Boolean).join(" · ")));
+  card.append(leftTeam, mid, rightTeam, el("div", "m-foot", footBits.filter(Boolean).join(" · ")));
   card.addEventListener("click", () => {
     const fresh = allCards().find((item) => item.id === match.id);
     openMatch(fresh || match);
@@ -271,11 +257,11 @@ function paintHero() {
 function paintDates() {
   chipsEl.replaceChildren();
   const start = new Date();
-  for (let offset = 0; offset < 7; offset += 1) {
+  for (let offset = -14; offset <= 6; offset += 1) {
     const date = new Date(start);
     date.setDate(start.getDate() + offset);
     const key = dayKey(date.toISOString());
-    const label = offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : weekFmt.format(date);
+    const label = offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : offset === -1 ? "Вчера" : weekFmt.format(date);
     const button = el("button", key === state.day ? "active" : "");
     button.type = "button";
     button.dataset.day = key;
@@ -286,6 +272,11 @@ function paintDates() {
       paint();
     });
     chipsEl.append(button);
+  }
+  const active = chipsEl.querySelector(".active");
+  if (active && state.scrolledDay !== state.day) {
+    state.scrolledDay = state.day;
+    chipsEl.scrollLeft = Math.max(0, active.offsetLeft - chipsEl.clientWidth / 2 + active.clientWidth / 2);
   }
 }
 
@@ -336,6 +327,9 @@ function paintResults() {
 
 function paintList() {
   const matches = shownMatches();
+  const stamp = matches.map((match) => `${match.id}:${match.status}:${(match.teams || []).map((team) => team.score).join("-")}`).join("|");
+  if (stamp === state.listStamp && listEl.childElementCount) return;
+  state.listStamp = stamp;
   listEl.replaceChildren();
   emptyEl.classList.toggle("show", !matches.length);
   if (state.error && !matches.length) emptyEl.textContent = state.error;
@@ -778,9 +772,7 @@ function openMatch(match) {
   teams.append(leftSide, scoreBox, rightSide);
   const holder = el("div", "map-stats");
   holder.append(el("p", "hint", "Собираю статистику карт…"));
-  const lineups = el("div", "lineup-box");
-  feature.append(teams, lineups, el("div", "card-title", "Карты"), holder);
-  void attachLineups(lineups, match);
+  feature.append(teams, el("div", "card-title", "Карты"), holder);
   sheetBody.append(head, feature);
   showPage("match");
   state.openId = match.id;
@@ -1148,7 +1140,7 @@ async function renderValvePlayers() {
     text.append(el("b", null, player.name), el("small", null, teamBits || (player.account_id ? "Про-игрок" : "Нет страницы")));
     const right = el("div", "right");
     right.append(el("b", null, `#${player.rank}`));
-    row.append(playerFace(player), text, right);
+    row.append(crest({ name: player.team || player.name, acronym: player.team_tag, logo: player.logo }, "xs"), text, right);
     if (player.account_id) {
       row.addEventListener("click", () => {
         state.playerKey = String(player.account_id);
@@ -1475,8 +1467,11 @@ document.querySelector("#calNext").addEventListener("click", () => {
   state.cal.setMonth(state.cal.getMonth() + 1);
   paintCalendar();
 });
+document.querySelector("#datePrev").addEventListener("click", () => {
+  chipsEl.scrollBy({ left: -160, behavior: "smooth" });
+});
 document.querySelector("#dateNext").addEventListener("click", () => {
-  chipsEl.scrollBy({ left: 150, behavior: "smooth" });
+  chipsEl.scrollBy({ left: 160, behavior: "smooth" });
 });
 document.querySelectorAll("[data-page]").forEach((button) => {
   button.addEventListener("click", () => {
