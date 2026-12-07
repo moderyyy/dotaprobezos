@@ -395,6 +395,7 @@ def player_view(raw: dict, names: dict[int, str], heroes: dict[int, str]) -> dic
         "level": raw.get("level"),
         "gpm": raw.get("gold_per_min"),
         "xpm": raw.get("xp_per_min"),
+        "items": held_items(raw, "item"),
     }
 
 
@@ -587,6 +588,84 @@ def scheduled_unix(match: dict) -> float | None:
         return None
 
 
+_item_slugs: dict[int, str] = {}
+_items_loaded = False
+
+
+def item_slugs() -> dict[int, str]:
+    global _items_loaded
+    if _items_loaded:
+        return _item_slugs
+    _items_loaded = True
+    request = urllib.request.Request(
+        "https://api.opendota.com/api/constants/items",
+        headers={"Accept": "application/json", "User-Agent": "dotaprobezos/0.1"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        _items_loaded = False
+        return _item_slugs
+    if isinstance(payload, dict):
+        for slug, item in payload.items():
+            if not isinstance(item, dict):
+                continue
+            item_id = item.get("id")
+            if isinstance(item_id, int) and isinstance(slug, str) and slug:
+                _item_slugs[item_id] = slug
+    return _item_slugs
+
+
+def held_items(raw: dict, prefix: str) -> list[dict]:
+    slugs = item_slugs()
+    bought: dict[str, int] = {}
+    for entry in raw.get("purchase_log") or []:
+        if not isinstance(entry, dict):
+            continue
+        key = entry.get("key")
+        moment = entry.get("time")
+        if isinstance(key, str) and isinstance(moment, (int, float)):
+            bought[key] = int(moment)
+    items = []
+    for slot in range(6):
+        item_id = raw.get(f"{prefix}{slot}")
+        slug = slugs.get(item_id) if isinstance(item_id, int) else None
+        if not slug:
+            continue
+        items.append({"slug": slug, "time": bought.get(slug)})
+    return items
+
+
+TIER1_MARKS = (
+    "dreamleague",
+    "blast",
+    "theinternational",
+    "eslone",
+    "riyadhmasters",
+    "betboomdacha",
+    "pglwallachia",
+)
+
+
+def tier_for_title(title: str) -> str:
+    key = norm_name(title)
+    if "qualifier" in key:
+        return ""
+    book = league_book()
+    for league_id in league_ids_for(title):
+        if book["tiers"].get(league_id) == "premium":
+            return "1"
+    if any(mark in key for mark in TIER1_MARKS):
+        return "1"
+    return ""
+
+
+def stamp_tiers(matches: list[dict]) -> None:
+    for match in matches:
+        match["tier"] = tier_for_title(match.get("tournament") or "")
+
+
 def league_ids_for(title: str) -> list[int]:
     target = norm_name(title)
     if len(target) < 6:
@@ -663,6 +742,7 @@ def history_player(player: dict, heroes: dict[int, str]) -> dict:
         "level": player.get("level"),
         "gpm": player.get("gold_per_min"),
         "xpm": player.get("xp_per_min"),
+        "items": held_items(player, "item_"),
     }
 
 
@@ -821,6 +901,7 @@ def payload() -> tuple[int, dict]:
         matches = _cache["matches"]
         live = []
         if _cache["source"] != "error":
+            stamp_tiers(matches)
             attach_live(matches)
             live = steam_cards()
         return 200, {
@@ -851,6 +932,7 @@ def payload() -> tuple[int, dict]:
     _cache.update(at=now, matches=matches, source=source, error=error)
     live = []
     if status == 200:
+        stamp_tiers(matches)
         attach_live(matches)
         live = steam_cards()
     return status, {"source": source, "error": error, "matches": matches, "live": live}

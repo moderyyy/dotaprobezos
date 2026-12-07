@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/styles.css?v=18" />
+    <link rel="stylesheet" href="/styles.css?v=21" />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
@@ -43,24 +43,12 @@
               </div>
               <div class="cal" id="cal"></div>
             </div>
-            <div class="card status-list">
-              <button class="active" type="button" data-filter="all">▣ Все матчи <em id="countAll">0</em></button>
-              <button type="button" data-filter="live"><i class="dot"></i> LIVE <em id="countLive">0</em></button>
-              <button type="button" data-filter="soon">◷ Скоро <em id="countSoon">0</em></button>
-              <button type="button" data-filter="done">✓ Завершённые <em id="countDone">0</em></button>
-            </div>
           </aside>
           <div class="center">
             <h2>Матчи Dota 2</h2>
             <div class="date-row">
               <div class="date-chips" id="dateChips"></div>
               <button class="next-btn" id="dateNext" type="button" aria-label="Дальше">›</button>
-            </div>
-            <div class="pill-btns">
-              <button class="active" type="button" data-filter="all">Все</button>
-              <button type="button" data-filter="live">LIVE</button>
-              <button type="button" data-filter="soon">Скоро</button>
-              <button type="button" data-filter="done">Итог</button>
             </div>
             <div id="list"></div>
             <p class="empty" id="emptyMsg">По выбранным фильтрам матчей нет</p>
@@ -89,6 +77,6 @@
       <button type="button" data-page="players"><span>♙</span>Игроки</button>
     </nav>
     <div class="toast" id="toast"></div>
-    <script src="/app.js?v=18"></script>
+    <script src="/app.js?v=21"></script>
   </body>
 </html>

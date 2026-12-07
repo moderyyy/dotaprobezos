@@ -120,7 +120,7 @@ function onDay(match, day) {
 
 function shownMatches() {
   return allCards()
-    .filter((match) => onDay(match, state.day) && (state.filter === "all" || cardKind(match) === state.filter))
+    .filter((match) => onDay(match, state.day))
     .sort((a, b) => new Date(a.scheduled_at || 0) - new Date(b.scheduled_at || 0));
 }
 
@@ -199,20 +199,62 @@ function matchCard(match) {
   return card;
 }
 
-function paintCounts() {
-  const cards = allCards();
-  document.querySelector("#countAll").textContent = String(cards.length);
-  document.querySelector("#countLive").textContent = String(cards.filter((match) => cardKind(match) === "live").length);
-  document.querySelector("#countSoon").textContent = String(cards.filter((match) => cardKind(match) === "soon").length);
-  document.querySelector("#countDone").textContent = String(cards.filter((match) => cardKind(match) === "done").length);
+function eventSpan(matches) {
+  const times = matches.map((match) => new Date(match.scheduled_at)).filter((date) => !Number.isNaN(date.getTime()));
+  if (!times.length) return "";
+  times.sort((a, b) => a - b);
+  const start = times[0];
+  const end = times[times.length - 1];
+  const parts = (date) => {
+    const bag = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", { timeZone: TZ, day: "numeric", month: "numeric" })
+        .formatToParts(date)
+        .map((part) => [part.type, part.value]),
+    );
+    return { day: Number(bag.day), month: Number(bag.month) };
+  };
+  const months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  const left = parts(start);
+  const right = parts(end);
+  if (left.day === right.day && left.month === right.month) return `${left.day} ${months[left.month - 1]}`;
+  if (left.month === right.month) return `${left.day} – ${right.day} ${months[right.month - 1]}`;
+  return `${left.day} ${months[left.month - 1]} – ${right.day} ${months[right.month - 1]}`;
+}
+
+function featuredEvent() {
+  const groups = new Map();
+  for (const match of allCards()) {
+    if (match.tier !== "1" || !match.tournament) continue;
+    if (!groups.has(match.tournament)) groups.set(match.tournament, []);
+    groups.get(match.tournament).push(match);
+  }
+  const events = [...groups.entries()].map(([name, matches]) => ({ name, matches }));
+  const live = events.find((event) => event.matches.some((match) => match.status === "running"));
+  if (live) return live;
+  const upcoming = events
+    .map((event) => ({
+      ...event,
+      next: event.matches
+        .filter((match) => match.status !== "finished")
+        .sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at))[0],
+    }))
+    .filter((event) => event.next)
+    .sort((a, b) => new Date(a.next.scheduled_at) - new Date(b.next.scheduled_at));
+  return upcoming[0] || null;
 }
 
 function paintHero() {
   const title = document.querySelector("#heroTitle");
   const sub = document.querySelector("#heroSub");
-  const live = allCards().find((match) => match.status === "running");
-  title.textContent = live?.tournament || "Матчи Dota 2";
-  sub.textContent = document.querySelector("#heroSub").dataset.base || sub.textContent;
+  const event = featuredEvent();
+  if (!event) {
+    title.textContent = "Матчи Dota 2";
+    sub.textContent = "Ближайший турнир первого уровня появится здесь";
+    return;
+  }
+  title.textContent = event.name;
+  const when = eventSpan(event.matches);
+  sub.textContent = when ? `◷ ${when}` : "";
 }
 
 function paintDates() {
@@ -286,27 +328,25 @@ function paintList() {
   listEl.replaceChildren();
   emptyEl.classList.toggle("show", !matches.length);
   if (state.error && !matches.length) emptyEl.textContent = state.error;
-  else if (!matches.length) emptyEl.textContent = "По выбранным фильтрам матчей нет";
-  for (const match of matches) listEl.append(matchCard(match));
+  else if (!matches.length) emptyEl.textContent = "В этот день матчей нет";
+  const groups = new Map();
+  for (const match of matches) {
+    const title = match.tournament || "Турнир";
+    if (!groups.has(title)) groups.set(title, []);
+    groups.get(title).push(match);
+  }
+  for (const [title, rows] of groups) {
+    listEl.append(el("div", "tour-head", title));
+    for (const match of rows) listEl.append(matchCard(match));
+  }
 }
 
 function paint() {
-  const heroSub = document.querySelector("#heroSub");
-  heroSub.textContent = new Intl.DateTimeFormat("ru-RU", {
-    timeZone: TZ,
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date());
-  paintCounts();
   paintHero();
   paintDates();
   paintCalendar();
   paintResults();
   paintList();
-  document.querySelectorAll("[data-filter]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.filter === state.filter);
-  });
 }
 
 function showPage(id) {
@@ -406,8 +446,34 @@ function rememberPlayer(player, teamName, match) {
   });
 }
 
+function itemTime(seconds) {
+  const total = Math.round(Number(seconds));
+  if (!Number.isFinite(total)) return "";
+  const sign = total < 0 ? "−" : "";
+  const abs = Math.abs(total);
+  return `${sign}${Math.floor(abs / 60)}:${String(abs % 60).padStart(2, "0")}`;
+}
+
+function itemRow(player) {
+  const items = player.items || [];
+  if (!items.length) return null;
+  const row = el("div", "item-row");
+  for (const item of items) {
+    const cell = el("span", "item");
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/items/${item.slug}.png`;
+    img.addEventListener("error", () => cell.remove());
+    cell.append(img);
+    if (item.time != null) cell.append(el("small", null, itemTime(item.time)));
+    row.append(cell);
+  }
+  return row;
+}
+
 function playerLine(player, sideName) {
   rememberPlayer(player, sideName);
+  const block = el("div", "player-block");
   const row = el("button", "player");
   row.type = "button";
   const who = el("div", "player-who");
@@ -423,7 +489,10 @@ function playerLine(player, sideName) {
     el("span", "player-gold", gold(player.net_worth)),
   );
   row.addEventListener("click", () => openPlayer(player, sideName));
-  return row;
+  block.append(row);
+  const items = itemRow(player);
+  if (items) block.append(items);
+  return block;
 }
 
 function boardSide(side) {
@@ -827,12 +896,6 @@ document.querySelector("#calNext").addEventListener("click", () => {
 });
 document.querySelector("#dateNext").addEventListener("click", () => {
   chipsEl.scrollBy({ left: 150, behavior: "smooth" });
-});
-document.querySelectorAll("[data-filter]").forEach((button) => {
-  button.addEventListener("click", () => {
-    state.filter = button.dataset.filter;
-    paint();
-  });
 });
 document.querySelectorAll("[data-page]").forEach((button) => {
   button.addEventListener("click", () => {

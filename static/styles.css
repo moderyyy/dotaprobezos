@@ -1345,8 +1345,8 @@ button.res {
 }
 .player {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) 5.2em 3.4em 2.6em 3.4em;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) 62px 56px 38px 46px;
+  gap: 8px;
   align-items: center;
   width: 100%;
   padding: 7px 0;
@@ -1471,10 +1471,48 @@ button.roster-card {
 .player-gpm,
 .player-xpm,
 .player-gold,
-.player-cols span:not(:first-child) {
-  text-align: right;
+.player-cols span {
+  text-align: left;
   font-variant-numeric: tabular-nums;
   color: #c5d2e2;
+}
+.player-block {
+  border-bottom: 1px solid #243246;
+}
+.player-block .player {
+  border-bottom: 0;
+}
+.item-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 8px 50px;
+}
+.item {
+  display: grid;
+  justify-items: start;
+  gap: 1px;
+  width: 36px;
+}
+.item img {
+  width: 36px;
+  height: 26px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #101820;
+}
+.item small {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.1;
+}
+.tour-head {
+  margin: 14px 0 8px;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #d5e2f0;
 }
 .map-switch {
   display: flex;
