@@ -169,11 +169,11 @@ a {
   margin: 18px 0 16px;
 }
 .page.active {
-  animation: page-in 0.28s ease;
+  animation: page-in 0.42s cubic-bezier(0.22, 1, 0.36, 1);
   display: block;
 }
 @keyframes page-in {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: none; }
 }
 @keyframes card-in {
@@ -499,16 +499,21 @@ a {
   color: #16220d;
   border-color: var(--lime);
 }
-.stats-tiles {
+.stats-tiles,
+.player-tiles {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.player-tiles {
+  margin: 16px 0 18px;
 }
 .tile {
+  min-width: 0;
   background: #101a27;
   border: 1px solid var(--line);
   border-radius: 11px;
-  padding: 13px;
+  padding: 14px 12px;
 }
 .tile span {
   display: block;
@@ -518,7 +523,9 @@ a {
 .tile strong {
   font-size: 22px;
   display: block;
-  margin-top: 3px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
 }
 .tile em {
   font-style: normal;
@@ -1185,8 +1192,10 @@ button.res {
     padding: 10px 9px;
     font-size: 12px;
   }
-  .stats-tiles {
-    grid-template-columns: repeat(2, 1fr);
+  .stats-tiles,
+  .player-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
   .tile strong {
     font-size: 19px;
@@ -1245,44 +1254,68 @@ button.res {
     left: 50%;
     bottom: calc(12px + env(safe-area-inset-bottom));
     transform: translateX(-50%);
-    width: min(420px, calc(100vw - 20px));
+    width: min(460px, calc(100vw - 16px));
     z-index: 40;
     justify-content: space-between;
-    gap: 4px;
-    padding: 6px;
-    border-radius: 28px;
-    background: rgba(22, 32, 46, 0.38);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-    backdrop-filter: blur(28px) saturate(1.7);
-    -webkit-backdrop-filter: blur(28px) saturate(1.7);
+    gap: 2px;
+    padding: 5px;
+    border-radius: 30px;
+    overflow: hidden;
+    isolation: isolate;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.08) 28%, rgba(12, 18, 28, 0.22));
+    border: 1px solid rgba(255, 255, 255, 0.42);
+    box-shadow:
+      0 16px 40px rgba(0, 0, 0, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(42px) saturate(1.9) brightness(1.08);
+    -webkit-backdrop-filter: blur(42px) saturate(1.9) brightness(1.08);
+  }
+  .mobile-nav::before {
+    content: "";
+    position: absolute;
+    width: 90px;
+    height: 160%;
+    top: -30%;
+    left: -40%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    transform: rotate(16deg);
+    animation: glass-sheen 8s ease-in-out infinite;
+    pointer-events: none;
+    z-index: 0;
   }
   .mobile-nav button {
+    position: relative;
+    z-index: 1;
     flex: 1;
+    min-width: 0;
     display: grid;
-    gap: 2px;
+    gap: 1px;
     justify-items: center;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
-    padding: 8px 6px;
-    border-radius: 22px;
-    color: rgba(244, 247, 251, 0.72);
-    transition: background 0.25s ease, color 0.25s ease, transform 0.15s ease;
+    padding: 7px 2px;
+    border-radius: 24px;
+    color: rgba(244, 247, 251, 0.78);
+    transition: background 0.28s ease, color 0.28s ease, transform 0.18s ease;
   }
   .mobile-nav svg {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     stroke: currentColor;
     fill: none;
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
-    transition: transform 0.28s ease;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .mobile-nav button.active {
     color: #fff;
-    background: rgba(255, 255, 255, 0.16);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.24);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.08);
   }
   .mobile-nav button.active svg {
     transform: translateY(-2px) scale(1.08);
@@ -1372,6 +1405,71 @@ button.res {
   width: 100%;
   text-align: left;
   color: inherit;
+  animation: card-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 0.22s ease;
+}
+.mcard:active {
+  transform: scale(0.985);
+}
+.tour-card,
+.hero-card {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #101a27;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.22s ease, border-color 0.22s ease;
+}
+.tour-card {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 14px;
+}
+.tour-card span,
+.hero-card small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.tour-card em {
+  font-style: normal;
+  color: var(--lime);
+  font-size: 11px;
+  font-weight: 800;
+}
+.tour-card:active,
+.hero-card:active {
+  transform: scale(0.985);
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 10px;
+}
+.hero-card {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+}
+.hero-card img,
+.hero-photo-wrap.large img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: center 18%;
+  border-radius: 8px;
+  display: block;
+}
+.hero-photo-wrap.large {
+  width: 108px;
+  height: auto;
+  background: transparent;
+}
+.hero-card b {
+  font-size: 12px;
+  line-height: 1.2;
 }
 .empty.show {
   display: block;
@@ -1908,6 +2006,18 @@ button.rank-row {
 }
 .cal span.picked {
   outline: 1px solid var(--lime);
+}
+@keyframes glass-sheen {
+  0%, 55% { left: -45%; }
+  100% { left: 130%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 @media (max-width: 900px) {
   .sched.solo {

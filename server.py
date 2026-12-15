@@ -1925,6 +1925,43 @@ def payload() -> tuple[int, dict]:
     return status, {"source": source, "error": error, "matches": matches, "live": live}
 
 
+_hero_stats = {"at": 0.0, "rows": []}
+
+
+def hero_catalog() -> list[dict]:
+    now = time.time()
+    if _hero_stats["rows"] and now - _hero_stats["at"] < 3600:
+        return _hero_stats["rows"]
+    try:
+        payload = opendota_get("/api/heroStats")
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return _hero_stats["rows"]
+    rows = []
+    if isinstance(payload, list):
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            picks = item.get("pro_pick") or 0
+            wins = item.get("pro_win") or 0
+            code = str(item.get("name") or "")
+            slug = code[len("npc_dota_hero_") :] if code.startswith("npc_dota_hero_") else ""
+            rows.append(
+                {
+                    "id": item.get("id"),
+                    "name": item.get("localized_name") or slug or "Герой",
+                    "slug": slug,
+                    "attr": item.get("primary_attr") or "",
+                    "picks": picks,
+                    "bans": item.get("pro_ban") or 0,
+                    "winrate": round(100 * wins / picks) if picks else 0,
+                }
+            )
+    rows.sort(key=lambda row: row["picks"], reverse=True)
+    if rows:
+        _hero_stats.update(at=now, rows=rows)
+    return rows
+
+
 class Handler(BaseHTTPRequestHandler):
     def send_json(self, body: dict, status: int = 200) -> None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -1952,6 +1989,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            return
+        if path == "/api/heroes":
+            self.send_json({"heroes": hero_catalog()})
             return
         if path == "/api/rankings/teams":
             self.send_json({"teams": active_teams()})

@@ -42,6 +42,7 @@ const state = {
   page: "schedule",
   teamKey: null,
   playerKey: null,
+  heroKey: null,
   returnTo: null,
   division: "europe",
   ladderLimit: 100,
@@ -469,6 +470,12 @@ function goBack() {
     tg?.BackButton?.show?.();
     return;
   }
+  if (state.page === "heroes" && state.heroKey) {
+    state.heroKey = null;
+    renderHeroes();
+    tg?.BackButton?.show?.();
+    return;
+  }
   showSchedule();
 }
 
@@ -831,7 +838,9 @@ async function load({ quiet = false } = {}) {
     }
   }
   const matchOpen = sheetEl.classList.contains("active");
-  paint();
+    paint();
+  if (state.page === "tournaments" && (!quiet || !document.querySelector(".tour-card"))) renderTournaments();
+  if (state.page === "insights" && (!quiet || !document.querySelector("#insights-body .tile"))) renderInsights();
   if (matchOpen && state.page === "match") {
     scheduleEl.classList.remove("active");
     sheetEl.classList.add("active");
@@ -1234,8 +1243,7 @@ function renderValvePlayer(root, page) {
   info.append(el("div", "eyebrow", [page.team, flag(page.country)].filter(Boolean).join(" · ") || "Игрок"));
   info.append(el("h2", null, `${page.name} ${flag(page.country)}`.trim()));
   banner.append(photo, info);
-  const tiles = el("div", "stats-tiles");
-  tiles.style.marginTop = "12px";
+  const tiles = el("div", "player-tiles");
   const place = page.leaderboard ? `#${page.leaderboard}` : page.rank ? `команда #${page.rank}` : "—";
   for (const [label, value, note] of [
     ["Винрейт", `${page.winrate}%`, "за 15 карт"],
@@ -1525,22 +1533,218 @@ document.querySelector("#datePrev").addEventListener("click", () => {
 document.querySelector("#dateNext").addEventListener("click", () => {
   chipsEl.scrollBy({ left: 160, behavior: "smooth" });
 });
+function tournamentGroups() {
+  const groups = new Map();
+  for (const match of allCards()) {
+    const name = match.tournament || "Турнир";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(match);
+  }
+  return [...groups.entries()].sort((a, b) => {
+    const rank = (rows) => (rows.some((match) => match.status === "running") ? 0 : rows.some((match) => match.status !== "finished") ? 1 : 2);
+    return rank(a[1]) - rank(b[1]) || b[1].length - a[1].length;
+  });
+}
+
+function renderTournaments() {
+  const root = document.querySelector("#tournaments-body");
+  root.replaceChildren();
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Турниры"));
+  titles.append(el("p", null, "Только турниры из текущей ленты матчей"));
+  const jump = el("button", "button", "Сводка");
+  jump.type = "button";
+  jump.addEventListener("click", () => {
+    showPage("insights");
+    renderInsights();
+  });
+  head.append(titles, jump);
+  const list = el("div", "stack");
+  const groups = tournamentGroups();
+  if (!groups.length) list.append(el("p", "hint", "Турниры появятся вместе с расписанием."));
+  for (const [name, rows] of groups) {
+    const live = rows.filter((match) => match.status === "running").length;
+    const soon = rows.filter((match) => match.status !== "running" && match.status !== "finished").length;
+    const done = rows.filter((match) => match.status === "finished").length;
+    const card = el("button", "tour-card");
+    card.type = "button";
+    card.append(el("b", null, name));
+    const meta = el("span", null, [`матчей ${rows.length}`, live ? `лайв ${live}` : "", soon ? `скоро ${soon}` : "", done ? `итог ${done}` : ""].filter(Boolean).join(" · "));
+    card.append(meta);
+    if (rows[0]?.tier === "1") card.append(el("em", null, "Тир 1"));
+    card.addEventListener("click", () => {
+      state.tournament = name;
+      state.liveOnly = false;
+      showSchedule();
+      paint();
+    });
+    list.append(card);
+  }
+  for (const node of [head, list]) node.classList.add("rise-in");
+  root.append(head, list);
+}
+
+const ATTRS = { str: "Сила", agi: "Ловкость", int: "Интеллект", all: "Универсал" };
+
+function renderHeroes() {
+  const root = document.querySelector("#heroes-body");
+  if (state.heroKey) {
+    const hero = (state.heroes || []).find((item) => String(item.id) === String(state.heroKey));
+    root.replaceChildren();
+    const back = el("button", "button", "← Все герои");
+    back.type = "button";
+    back.addEventListener("click", () => {
+      state.heroKey = null;
+      renderHeroes();
+    });
+    if (!hero) {
+      root.append(back, el("p", "hint", "Герой не найден."));
+      return;
+    }
+    const banner = el("div", "team-banner");
+    const photo = el("span", "hero-photo-wrap large");
+    if (hero.slug) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${hero.slug}.png`;
+      photo.append(img);
+    }
+    const info = el("div");
+    info.append(el("div", "eyebrow", ATTRS[hero.attr] || "Герой"));
+    info.append(el("h2", null, hero.name));
+    banner.append(photo, info);
+    const tiles = el("div", "player-tiles");
+    for (const [label, value, note] of [
+      ["Пики", String(hero.picks), "про-игры"],
+      ["Баны", String(hero.bans), "про-игры"],
+      ["Винрейт", `${hero.winrate}%`, "среди пиков"],
+    ]) {
+      const tile = el("div", "tile");
+      tile.append(el("span", null, label), el("strong", null, value), el("em", null, note));
+      tiles.append(tile);
+    }
+    const note = el("p", "hint", "Цифры OpenDota по профессиональным играм, не паб.");
+    for (const node of [back, banner, tiles]) node.classList.add("rise-in");
+    root.append(back, banner, tiles, note);
+    return;
+  }
+  root.replaceChildren(el("p", "hint", "Собираю героев…"));
+  const token = state.page;
+  fetch("/api/heroes")
+    .then((response) => (response.ok ? response.json() : { heroes: [] }))
+    .then((body) => {
+      if (state.page !== "heroes" || state.heroKey) return;
+      state.heroes = body.heroes || [];
+      root.replaceChildren();
+      const head = el("div", "section-head");
+      const titles = el("div");
+      titles.append(el("h2", null, "Герои"));
+      titles.append(el("p", null, "Сортировка по числу пиков в про-играх"));
+      head.append(titles);
+      const grid = el("div", "hero-grid");
+      if (!state.heroes.length) grid.append(el("p", "hint", "Список героев сейчас не загрузился."));
+      for (const hero of state.heroes) {
+        const card = el("button", "hero-card");
+        card.type = "button";
+        if (hero.slug) {
+          const img = document.createElement("img");
+          img.alt = "";
+          img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${hero.slug}.png`;
+          card.append(img);
+        }
+        card.append(el("b", null, hero.name), el("small", null, `${hero.winrate}% · ${hero.picks} пиков`));
+        card.addEventListener("click", () => {
+          state.heroKey = String(hero.id);
+          renderHeroes();
+        });
+        grid.append(card);
+      }
+      head.classList.add("rise-in");
+      root.append(head, grid);
+    })
+    .catch(() => {
+      if (state.page === token) root.replaceChildren(el("p", "hint", "Список героев сейчас не загрузился."));
+    });
+}
+
+function renderInsights() {
+  const root = document.querySelector("#insights-body");
+  const rows = allCards();
+  const today = rows.filter((match) => onDay(match, todayKey()));
+  const counts = new Map();
+  for (const match of rows) {
+    for (const team of match.teams || []) {
+      const name = team.name || "";
+      if (!name) continue;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+  }
+  const teams = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const groups = tournamentGroups();
+  root.replaceChildren();
+  const head = el("div", "section-head");
+  const titles = el("div");
+  titles.append(el("h2", null, "Аналитика"));
+  titles.append(el("p", null, "Сводка по матчам, которые сейчас есть в ленте"));
+  head.append(titles);
+  const tiles = el("div", "player-tiles");
+  for (const [label, value] of [
+    ["Сегодня", String(today.length)],
+    ["Лайв", String(rows.filter((match) => match.status === "running").length)],
+    ["Скоро", String(rows.filter((match) => match.status !== "running" && match.status !== "finished").length)],
+    ["Турниры", String(groups.length)],
+  ]) {
+    const tile = el("div", "tile");
+    tile.append(el("span", null, label), el("strong", null, value));
+    tiles.append(tile);
+  }
+  const busy = el("article", "card");
+  busy.append(el("div", "card-title", "Команды в ленте"));
+  busy.append(el("p", "hint", "Сколько матчей команды есть в загруженном расписании. Это не рейтинг силы."));
+  if (!teams.length) busy.append(el("p", "hint", "Матчей пока нет."));
+  for (const [name, count] of teams) {
+    const row = el("div", "mini-player");
+    row.append(el("b", null, name), el("span", "right", String(count)));
+    busy.append(row);
+  }
+  const tours = el("article", "card");
+  tours.append(el("div", "card-title", "Турниры по числу матчей"));
+  for (const [name, matches] of groups.slice(0, 6)) {
+    const row = el("div", "mini-player");
+    row.append(el("b", null, name), el("span", "right", String(matches.length)));
+    tours.append(row);
+  }
+  const stack = el("div", "stack");
+  stack.append(busy, tours);
+  for (const node of [head, tiles, stack]) node.classList.add("rise-in");
+  root.append(head, tiles, stack);
+}
+
 document.querySelectorAll("[data-page]").forEach((button) => {
   button.addEventListener("click", () => {
     state.teamKey = null;
     state.playerKey = null;
-    if (button.dataset.page === "schedule") showSchedule();
-    else if (button.dataset.page === "teams") {
+    state.heroKey = null;
+    const page = button.dataset.page;
+    if (page === "schedule") showSchedule();
+    else if (page === "teams") {
       showPage("teams");
       renderTeams();
-    } else if (button.dataset.page === "players") {
+    } else if (page === "players") {
       showPage("players");
       renderPlayers();
+    } else if (page === "tournaments") {
+      showPage("tournaments");
+      renderTournaments();
+    } else if (page === "heroes") {
+      showPage("heroes");
+      renderHeroes();
+    } else if (page === "insights") {
+      showPage("insights");
+      renderInsights();
     }
   });
-});
-document.querySelectorAll("[data-soon]").forEach((button) => {
-  button.addEventListener("click", () => toast(`${button.dataset.soon} — скоро`));
 });
 document.querySelector("#search").addEventListener("click", () => toast("Поиск появится в следующем обновлении"));
 tg?.BackButton?.onClick?.(goBack);
