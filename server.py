@@ -13,8 +13,10 @@ import json
 import os
 import re
 import ssl
+import struct
 import threading
 import time
+import zlib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -504,7 +506,34 @@ def find_live_game(match: dict, games: list[dict]) -> dict | None:
     return None
 
 
+def forced_logo(name: str, tag: str = "") -> str:
+    key = norm_name(name) or norm_name(tag)
+    if key in {"lgd", "lgdgaming"}:
+        return public_image(file_url("File:LGD Gaming allmode.png"))
+    return ""
+
+
+def spare_logo(name: str) -> str:
+    clean = re.sub(r"\s+", " ", name or "").strip()
+    if len(clean) < 3 or clean.upper() == "TBD":
+        return ""
+    return public_image(file_url(f"File:{clean} allmode.png"))
+
+
+def ensure_logo(row: dict) -> None:
+    forced = forced_logo(row.get("name") or "", row.get("tag") or row.get("acronym") or "")
+    if forced:
+        row["logo"] = forced
+        return
+    if row.get("logo") or row.get("logo_dark") or row.get("logo_light"):
+        return
+    found = spare_logo(row.get("name") or "")
+    if found:
+        row["logo"] = found
+
+
 def fill_logo(team: dict) -> None:
+    ensure_logo(team)
     if team.get("logo") or team.get("logo_dark") or team.get("logo_light"):
         return
     club = catalog_team(team.get("name") or "") or catalog_team(team.get("acronym") or "")
@@ -1189,6 +1218,7 @@ def active_teams() -> list[dict]:
         if row["id"] in REPLACED_TEAMS:
             continue
         if isinstance(last, int) and last > 0 and now - last <= FRESH_TEAM_SECONDS:
+            ensure_logo(row)
             fresh.append(row)
     ranked = []
     for index, row in enumerate(fresh, start=1):
@@ -2112,6 +2142,191 @@ def serie_page(serie_id: int) -> dict | None:
     return body
 
 
+INK_HOSTS = {
+    "steamcdn-a.akamaihd.net",
+    "steamusercontent-a.akamaihd.net",
+    "cdn.steamusercontent.com",
+    "cdn.cloudflare.steamstatic.com",
+    "cdn-api.pandascore.co",
+    "liquipedia.net",
+    "www.liquipedia.net",
+}
+_ink_cache: dict[str, bool] = {}
+
+
+def png_is_dark(data: bytes) -> bool | None:
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    position = 8
+    width = height = depth = color = None
+    chunks = []
+    while position + 8 <= len(data):
+        length = struct.unpack(">I", data[position : position + 4])[0]
+        kind = data[position + 4 : position + 8]
+        position += 8
+        if position + length + 4 > len(data):
+            return None
+        chunk = data[position : position + length]
+        position += length + 4
+        if kind == b"IHDR":
+            width, height, depth, color = struct.unpack(">IIBB", chunk[:10])
+        elif kind == b"IDAT":
+            chunks.append(chunk)
+        elif kind == b"IEND":
+            break
+    if not width or not height or depth != 8 or color not in (2, 6) or width > 1200 or height > 1200:
+        return None
+    channels = 4 if color == 6 else 3
+    try:
+        raw = zlib.decompress(b"".join(chunks))
+    except zlib.error:
+        return None
+    stride = width * channels
+    if len(raw) < height * (stride + 1):
+        return None
+
+    def paeth(left: int, up: int, corner: int) -> int:
+        estimate = left + up - corner
+        distances = (abs(estimate - left), abs(estimate - up), abs(estimate - corner))
+        if distances[0] <= distances[1] and distances[0] <= distances[2]:
+            return left
+        return up if distances[1] <= distances[2] else corner
+
+    previous = bytearray(stride)
+    cursor = 0
+    luma = 0.0
+    saturation = 0.0
+    count = 0
+    for y in range(height):
+        filter_type = raw[cursor]
+        cursor += 1
+        row = bytearray(raw[cursor : cursor + stride])
+        cursor += stride
+        if filter_type == 1:
+            for index in range(stride):
+                left = row[index - channels] if index >= channels else 0
+                row[index] = (row[index] + left) & 255
+        elif filter_type == 2:
+            for index in range(stride):
+                row[index] = (row[index] + previous[index]) & 255
+        elif filter_type == 3:
+            for index in range(stride):
+                left = row[index - channels] if index >= channels else 0
+                row[index] = (row[index] + ((left + previous[index]) // 2)) & 255
+        elif filter_type == 4:
+            for index in range(stride):
+                left = row[index - channels] if index >= channels else 0
+                row[index] = (row[index] + paeth(left, previous[index], previous[index - channels] if index >= channels else 0)) & 255
+        elif filter_type != 0:
+            return None
+        previous = row
+        if y % 3:
+            continue
+        for x in range(0, width, 3):
+            pixel = row[x * channels : (x + 1) * channels]
+            alpha = pixel[3] if channels == 4 else 255
+            if alpha < 40:
+                continue
+            red, green, blue = pixel[0], pixel[1], pixel[2]
+            luma += 0.2126 * red + 0.7152 * green + 0.0722 * blue
+            saturation += max(red, green, blue) - min(red, green, blue)
+            count += 1
+    if count < 8:
+        return None
+    return luma / count < 48 and saturation / count < 28
+
+
+def logo_is_dark(url: str) -> bool:
+    parsed = urllib.parse.urlparse(url or "")
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in INK_HOSTS:
+        return False
+    if url in _ink_cache:
+        return _ink_cache[url]
+    request = urllib.request.Request(url, headers={"User-Agent": "dotaprobezos/0.1", "Accept": "image/png,image/*"})
+    try:
+        with urllib.request.urlopen(request, timeout=12, context=SSL_CONTEXT) as response:
+            data = response.read(1_500_000)
+    except (urllib.error.URLError, TimeoutError, OSError):
+        _ink_cache[url] = False
+        return False
+    dark = png_is_dark(data) is True
+    _ink_cache[url] = dark
+    return dark
+
+
+def search_catalog(query: str) -> dict:
+    needle = query.strip().lower()
+    if len(needle) < 2:
+        return {"results": []}
+    results = []
+    teams = 0
+    for team in valve_teams():
+        if team["id"] in REPLACED_TEAMS:
+            continue
+        hay = f"{team.get('name') or ''} {team.get('tag') or ''}".lower()
+        if needle not in hay:
+            continue
+        ensure_logo(team)
+        results.append(
+            {
+                "kind": "team",
+                "id": team["id"],
+                "title": team.get("name") or "",
+                "note": team.get("tag") or "",
+                "logo": team.get("logo") or "",
+            }
+        )
+        teams += 1
+        if teams >= 6:
+            break
+    players = 0
+    for player in pro_book().get("by_account", {}).values():
+        hay = f"{player.get('name') or ''} {player.get('team_name') or ''} {player.get('team_tag') or ''}".lower()
+        if needle not in hay:
+            continue
+        results.append(
+            {
+                "kind": "player",
+                "id": player.get("account_id"),
+                "title": player.get("name") or "Игрок",
+                "note": player.get("team_name") or player.get("team_tag") or "",
+            }
+        )
+        players += 1
+        if players >= 6:
+            break
+    heroes = 0
+    for hero in hero_catalog():
+        if needle not in str(hero.get("name") or "").lower():
+            continue
+        results.append({"kind": "hero", "id": hero.get("id"), "title": hero.get("name") or "", "note": "Герой", "hero": hero})
+        heroes += 1
+        if heroes >= 6:
+            break
+    seen = set()
+    status, body = payload()
+    if status == 200:
+        for match in body.get("matches") or []:
+            serie = match.get("serie_id")
+            title = match.get("tournament") or ""
+            if not serie or serie in seen or needle not in title.lower():
+                continue
+            seen.add(serie)
+            results.append(
+                {
+                    "kind": "tournament",
+                    "id": serie,
+                    "title": title,
+                    "note": "Тир 1" if match.get("tier") == "1" else "Турнир",
+                    "logo": match.get("league_logo") or "",
+                }
+            )
+            if len(seen) >= 6:
+                break
+    return {"results": results}
+
+
 class Handler(BaseHTTPRequestHandler):
     def send_json(self, body: dict, status: int = 200) -> None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -2142,6 +2357,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/heroes":
             self.send_json({"heroes": hero_catalog()})
+            return
+        if path == "/api/search":
+            self.send_json(search_catalog((query.get("q") or [""])[0]))
+            return
+        if path == "/api/ink":
+            target = (query.get("u") or [""])[0]
+            dark = False
+            if target.startswith("/api/media"):
+                inner = urllib.parse.parse_qs(urllib.parse.urlparse(target).query).get("u", [""])[0]
+                media = load_media(inner)
+                dark = bool(media and png_is_dark(media[0]) is True)
+            else:
+                dark = logo_is_dark(target)
+            self.send_json({"dark": dark})
             return
         if path.startswith("/api/series/"):
             raw_id = path.removeprefix("/api/series/").strip("/")

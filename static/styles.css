@@ -114,6 +114,57 @@ a {
   width: 220px;
   text-align: left;
 }
+.search-panel {
+  position: sticky;
+  top: 76px;
+  z-index: 25;
+  background: #09090b;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 24px 12px;
+}
+.search-panel[hidden] {
+  display: none;
+}
+.search-bar {
+  display: flex;
+  gap: 8px;
+  max-width: 720px;
+}
+.search-bar input {
+  flex: 1;
+  border: 1px solid var(--line);
+  background: #141416;
+  color: var(--text);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.search-bar button {
+  border: 1px solid var(--line);
+  background: transparent;
+  border-radius: 10px;
+  padding: 0 12px;
+}
+.search-hit {
+  width: min(720px, 100%);
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 2px 12px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+}
+.search-hit small {
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+.search-hit span {
+  color: var(--muted);
+  font-size: 12px;
+}
 .avatar {
   width: 36px;
   height: 36px;
@@ -630,7 +681,7 @@ td {
   color: var(--lime);
 }
 .loss {
-  color: #a1a1aa;
+  color: #ff6b74;
 }
 .filters {
   display: flex;
@@ -855,11 +906,12 @@ td {
   gap: 3px;
   min-width: 84px;
 }
-.mcard .crest {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  font-size: 14px;
+.mcard .crest,
+.crest.sm {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  font-size: 13px;
 }
 .mcard .team {
   gap: 6px;
@@ -938,17 +990,14 @@ td {
 .m-teams .team b {
   font-size: 13px;
 }
-.crest.sm {
-  width: 46px;
-  height: 46px;
-  font-size: 15px;
-  border-radius: 14px;
-}
-.crest.xs {
-  width: 30px;
-  height: 30px;
+.crest.xs,
+.table-team .crest.sm,
+.bteam .crest.sm,
+.hist-league .crest {
+  width: 28px;
+  height: 28px;
   font-size: 11px;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 .m-score {
   font-size: 26px;
@@ -1127,6 +1176,10 @@ button.res {
   .topbar {
     height: 62px;
   }
+  .search-panel {
+    top: 62px;
+    padding: 8px 12px 10px;
+  }
   .brand {
     font-size: 13px;
     min-width: 0;
@@ -1177,10 +1230,10 @@ button.res {
     padding: 18px 0;
   }
   .crest {
-    width: 48px;
-    height: 48px;
-    font-size: 17px;
-    border-radius: 14px;
+    width: 40px;
+    height: 40px;
+    font-size: 14px;
+    border-radius: 10px;
   }
   .score {
     font-size: 33px;
@@ -1384,9 +1437,11 @@ button.res {
 .crest.has-logo {
   background: none;
   border: 0;
-  border-radius: 0;
   padding: 0;
   box-shadow: none;
+}
+img.ink-light {
+  filter: invert(1);
 }
 .mcard {
   width: 100%;
@@ -1561,9 +1616,9 @@ button.res {
   white-space: nowrap;
 }
 .table-team .crest.sm {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   flex: none;
 }
 .stage,
@@ -1690,13 +1745,22 @@ button.res {
   color: var(--muted);
 }
 .bteam .crest.sm {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
 }
 .hero-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
-  gap: 10px;
+  gap: 12px;
+}
+.hero-detail {
+  display: grid;
+  gap: 18px;
+  margin-top: 12px;
+}
+.hero-detail .team-banner,
+.hero-detail .player-tiles {
+  margin: 0;
 }
 .hero-card {
   display: grid;
@@ -2084,8 +2148,8 @@ button.rank-row {
   color: var(--lime);
 }
 .form-cell.loss {
-  background: #18181b;
-  color: #a1a1aa;
+  background: #3a1e24;
+  color: #ff8d94;
 }
 .link-row {
   cursor: pointer;

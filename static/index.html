@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/styles.css?v=37" />
+    <link rel="stylesheet" href="/styles.css?v=39" />
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>
@@ -26,6 +26,13 @@
       </nav>
       <button class="search" id="search" type="button">⌕ &nbsp; Поиск...</button>
     </header>
+    <div class="search-panel" id="searchPanel" hidden>
+      <div class="search-bar">
+        <input id="searchInput" type="search" placeholder="Игрок, команда, герой, турнир" autocomplete="off" />
+        <button id="searchClose" type="button">Закрыть</button>
+      </div>
+      <div id="searchResults"></div>
+    </div>
     <main class="shell">
       <section class="hero">
         <h1 id="heroTitle">Матчи Dota 2</h1>
@@ -111,6 +118,6 @@
       </button>
     </nav>
     <div class="toast" id="toast"></div>
-    <script src="/app.js?v=37"></script>
+    <script src="/app.js?v=39"></script>
   </body>
 </html>

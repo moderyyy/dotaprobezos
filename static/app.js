@@ -159,6 +159,24 @@ function preferredLogo(team) {
   return team.logo_dark || team.logo_light || team.logo || "";
 }
 
+const inkCache = new Map();
+
+function watchInk(img) {
+  const src = img.getAttribute("src") || "";
+  if (!src) return;
+  if (inkCache.has(src)) {
+    if (inkCache.get(src)) img.classList.add("ink-light");
+    return;
+  }
+  fetch(`/api/ink?u=${encodeURIComponent(src)}`)
+    .then((response) => (response.ok ? response.json() : { dark: false }))
+    .then((body) => {
+      inkCache.set(src, !!body.dark);
+      if (body.dark) img.classList.add("ink-light");
+    })
+    .catch(() => inkCache.set(src, false));
+}
+
 function crest(team, size) {
   const node = el("span", `crest ${size || "sm"}`);
   const src = preferredLogo(team);
@@ -176,7 +194,9 @@ function crest(team, size) {
     node.textContent = letters;
     img.remove();
   });
+  img.addEventListener("load", () => watchInk(img));
   node.append(img);
+  if (img.complete && img.naturalWidth) watchInk(img);
   return node;
 }
 
@@ -1582,7 +1602,9 @@ function operatorMark(name, logo, large) {
     img.remove();
     mark.textContent = letters;
   });
+  img.addEventListener("load", () => watchInk(img));
   mark.append(img);
+  if (img.complete && img.naturalWidth) watchInk(img);
   return mark;
 }
 
@@ -1882,8 +1904,10 @@ function renderHeroes() {
       tiles.append(tile);
     }
     const note = el("p", "hint", "Цифры OpenDota по профессиональным играм, не паб.");
-    for (const node of [back, banner, tiles]) node.classList.add("rise-in");
-    root.append(back, banner, tiles, note);
+    const detail = el("div", "hero-detail");
+    for (const node of [back, banner, tiles, note]) node.classList.add("rise-in");
+    detail.append(back, banner, tiles, note);
+    root.append(detail);
     return;
   }
   root.replaceChildren(el("p", "hint", "Собираю героев…"));
@@ -2004,7 +2028,93 @@ document.querySelectorAll("[data-page]").forEach((button) => {
     }
   });
 });
-document.querySelector("#search").addEventListener("click", () => toast("Поиск появится в следующем обновлении"));
+const searchPanel = document.querySelector("#searchPanel");
+const searchInput = document.querySelector("#searchInput");
+const searchResults = document.querySelector("#searchResults");
+let searchTimer = 0;
+
+function closeSearch() {
+  searchPanel.hidden = true;
+  searchInput.value = "";
+  searchResults.replaceChildren();
+}
+
+function openSearchResult(item) {
+  closeSearch();
+  state.teamKey = null;
+  state.playerKey = null;
+  state.heroKey = null;
+  state.serieId = null;
+  if (item.kind === "team") {
+    state.teamKey = String(item.id);
+    showPage("teams");
+    renderTeams();
+  } else if (item.kind === "player") {
+    state.playerKey = String(item.id);
+    showPage("players");
+    renderPlayers();
+  } else if (item.kind === "hero") {
+    const open = () => {
+      state.heroKey = String(item.id);
+      showPage("heroes");
+      renderHeroes();
+    };
+    if (state.heroes?.length) open();
+    else {
+      fetch("/api/heroes")
+        .then((response) => (response.ok ? response.json() : { heroes: [] }))
+        .then((body) => {
+          state.heroes = body.heroes || [];
+          open();
+        })
+        .catch(() => toast("Герой сейчас не открылся"));
+    }
+  } else if (item.kind === "tournament") {
+    showPage("tournaments");
+    renderSerie(item.id);
+  }
+}
+
+function renderSearch(items) {
+  searchResults.replaceChildren();
+  if (!items.length) {
+    searchResults.append(el("p", "hint", "Ничего не нашлось"));
+    return;
+  }
+  const labels = { team: "Команда", player: "Игрок", hero: "Герой", tournament: "Турнир" };
+  for (const item of items) {
+    const button = el("button", "search-hit");
+    button.type = "button";
+    button.append(el("small", null, labels[item.kind] || ""), el("b", null, item.title || ""), el("span", null, item.note || ""));
+    button.addEventListener("click", () => openSearchResult(item));
+    searchResults.append(button);
+  }
+}
+
+document.querySelector("#search").addEventListener("click", () => {
+  searchPanel.hidden = false;
+  searchInput.focus();
+});
+searchInput.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  const query = searchInput.value.trim();
+  if (query.length < 2) {
+    searchResults.replaceChildren();
+    return;
+  }
+  searchTimer = setTimeout(() => {
+    fetch(`/api/search?q=${encodeURIComponent(query)}`)
+      .then((response) => (response.ok ? response.json() : { results: [] }))
+      .then((body) => {
+        if (searchInput.value.trim() === query) renderSearch(body.results || []);
+      })
+      .catch(() => searchResults.replaceChildren(el("p", "hint", "Поиск сейчас не ответил")));
+  }, 220);
+});
+searchInput.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeSearch();
+});
+document.querySelector("#searchClose").addEventListener("click", closeSearch);
 tg?.BackButton?.onClick?.(goBack);
 setInterval(() => {
   if (!document.hidden) load({ quiet: true });
