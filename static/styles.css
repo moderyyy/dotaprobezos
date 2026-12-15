@@ -17,10 +17,14 @@
 html {
   scroll-behavior: smooth;
 }
+html,
+body {
+  min-height: 100%;
+  background: #0b111a;
+}
 body {
   margin: 0;
-  background:
-    radial-gradient(ellipse at 50% -20%, #1b2b3d 0, transparent 45%), var(--bg);
+  background: #0b111a;
   color: var(--text);
   font:
     14px/1.5 Inter,
@@ -121,26 +125,10 @@ a {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
-  background: linear-gradient(105deg, #111d2b 0%, #172b34 50%, #101a27 100%);
+  background: #121c28;
   position: relative;
   padding: 26px 30px;
   min-height: 145px;
-}
-.hero:after {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  width: 280px;
-  height: 280px;
-  right: -90px;
-  top: -188px;
-  border: 1px solid #526c4c;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 22px #a5f05a08,
-    0 0 0 55px #a5f05a05;
-  pointer-events: none;
-  transform: rotate(-25deg);
 }
 .eyebrow {
   color: var(--lime);
@@ -176,6 +164,9 @@ a {
 }
 .page {
   display: none;
+}
+#sheet-close {
+  margin: 18px 0 16px;
 }
 .page.active {
   animation: page-in 0.28s ease;
@@ -671,9 +662,7 @@ td {
 .hero {
   min-height: 130px;
   padding: 34px 38px;
-  background:
-    linear-gradient(115deg, transparent 58%, #2f6f1f55 78%, #a5f05a30 100%),
-    linear-gradient(105deg, #0f1823 0%, #16262d 55%, #101a27 100%);
+  background: #121c28;
 }
 .hero h1 {
   font-size: 34px;
@@ -1159,12 +1148,6 @@ button.res {
   .hero h1 {
     font-size: 22px;
   }
-  .hero:after {
-    width: 150px;
-    height: 150px;
-    right: -128px;
-    top: -112px;
-  }
   .section-head {
     margin: 18px 0 11px;
   }
@@ -1378,6 +1361,13 @@ button.res {
   height: 100%;
   object-fit: contain;
 }
+.crest.has-logo {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+}
 .mcard {
   width: 100%;
   text-align: left;
@@ -1510,6 +1500,11 @@ button.roster-card {
   height: 100%;
   object-fit: cover;
   object-position: center 16%;
+}
+.face.portrait img {
+  object-position: center 8%;
+  transform: scale(2.7);
+  transform-origin: center 7%;
 }
 .player-cols {
   color: var(--muted);

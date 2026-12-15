@@ -164,10 +164,12 @@ function crest(team, size) {
     node.textContent = letters;
     return node;
   }
+  node.classList.add("has-logo");
   const img = document.createElement("img");
   img.alt = "";
   img.src = src;
   img.addEventListener("error", () => {
+    node.classList.remove("has-logo");
     node.textContent = letters;
     img.remove();
   });
@@ -685,7 +687,7 @@ async function fetchMaps(match) {
 }
 
 function playerFace(person) {
-  const face = el("span", "face photo");
+  const face = el("span", "face photo portrait");
   if (person.avatar) {
     const img = document.createElement("img");
     img.alt = "";
@@ -1215,7 +1217,7 @@ function renderValvePlayer(root, page) {
     renderPlayers();
   });
   const banner = el("div", "team-banner");
-  const photo = el("span", "face photo");
+  const photo = el("span", "face photo portrait");
   if (page.avatar) {
     const img = document.createElement("img");
     img.alt = "";

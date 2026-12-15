@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -1008,7 +1009,7 @@ _team_match_cache: dict[int, dict] = {}
 
 def valve_teams() -> list[dict]:
     now = time.time()
-    if _rank_teams["rows"] and now - _rank_teams["at"] < 3600:
+    if _rank_teams["rows"] and now - _rank_teams["at"] < 600:
         return _rank_teams["rows"]
     try:
         payload = opendota_get("/api/teams")
@@ -1226,7 +1227,7 @@ def load_division(division: str) -> dict:
     now = time.time()
     with _ladder_lock:
         cached = _ladder.get(division)
-        if cached and now - cached["at"] < 900:
+        if cached and now - cached["at"] < 600:
             return cached
     try:
         payload = dota_get(
@@ -1482,6 +1483,65 @@ def store_media(path: str, key: str, url: str) -> None:
         disk_store(path, {"urls": urls})
 
 
+def public_image(url: str) -> str:
+    parsed = urllib.parse.urlparse(url or "")
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "https" and host in {"liquipedia.net", "www.liquipedia.net"}:
+        return "/api/media?u=" + urllib.parse.quote(url, safe="")
+    return url or ""
+
+
+def image_type(data: bytes, fallback: str) -> str:
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:6] in {b"GIF87a", b"GIF89a"}:
+        return "image/gif"
+    return fallback if fallback.startswith("image/") else ""
+
+
+def load_media(url: str) -> tuple[bytes, str] | None:
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in {"liquipedia.net", "www.liquipedia.net"}:
+        return None
+    folder = ROOT / "cache" / "media"
+    digest = hashlib.sha256(url.encode()).hexdigest()
+    blob = folder / digest
+    kind_path = folder / f"{digest}.type"
+    if blob.is_file() and kind_path.is_file():
+        kind = kind_path.read_text().strip()
+        if kind.startswith("image/"):
+            return blob.read_bytes(), kind
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "dotaprobezos/0.1 (personal dota schedule)",
+            "Accept": "image/webp,image/png,image/jpeg,image/*;q=0.8",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            data = response.read()
+            kind = image_type(data, response.headers.get("Content-Type") or "")
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None
+    if not kind.startswith("image/") or len(data) < 32:
+        return None
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        temporary = folder / f"{digest}.tmp"
+        temporary.write_bytes(data)
+        temporary.replace(blob)
+        kind_path.write_text(kind)
+    except OSError:
+        return data, kind
+    return data, kind
+
+
 def portrait_url(name: str) -> str:
     key = norm_name(name)
     if not key:
@@ -1489,17 +1549,17 @@ def portrait_url(name: str) -> str:
     with _media_lock:
         cached = _portrait_cache.get(key)
         if cached and time.time() - cached["at"] < 7 * 86400:
-            return cached["url"]
+            return public_image(cached["url"])
     stored = cached_media("portraits.json", key)
     if stored is not None:
         with _media_lock:
             _portrait_cache[key] = {"at": time.time(), "url": stored}
-        return stored
+        return public_image(stored)
     url = fetch_portrait(name)
     with _media_lock:
         _portrait_cache[key] = {"at": time.time(), "url": url}
     store_media("portraits.json", key, url)
-    return url
+    return public_image(url)
 
 
 def league_logo(name: str) -> str:
@@ -1507,11 +1567,11 @@ def league_logo(name: str) -> str:
     if not key:
         return ""
     if key in _league_logos:
-        return _league_logos[key]
+        return public_image(_league_logos[key])
     stored = cached_media("league-logos.json", key)
     if stored is not None:
         _league_logos[key] = stored
-        return stored
+        return public_image(stored)
     low = (name or "").lower().replace(" ", "")
     filename = ""
     for token, candidate in LEAGUE_FILES:
@@ -1521,7 +1581,7 @@ def league_logo(name: str) -> str:
     url = file_url(filename) if filename else ""
     _league_logos[key] = url
     store_media("league-logos.json", key, url)
-    return url
+    return public_image(url)
 
 
 def roster_cards(team_id: int, tag: str, with_heroes: bool) -> list[dict]:
@@ -1615,12 +1675,23 @@ _team_pages: dict[int, dict] = {}
 _maps_cache: dict[str, dict] = {}
 
 
+def freshen_rank(body: dict) -> dict:
+    team = body.get("team") if isinstance(body, dict) else None
+    if not isinstance(team, dict):
+        return body
+    shown = next((row for row in active_teams() if row["id"] == team.get("id")), None)
+    if shown:
+        team["rank"] = shown.get("rank")
+        team["rating"] = shown.get("rating")
+    return body
+
+
 def team_page(team_id: int) -> dict | None:
     team_id = REPLACED_TEAMS.get(team_id, team_id)
     cached = _team_pages.get(team_id)
     now = time.time()
     if cached and now - cached["at"] < 900:
-        return cached["body"]
+        return freshen_rank(cached["body"])
     base = team_by_id(team_id)
     if not base:
         return None
@@ -1868,6 +1939,20 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
+        if path == "/api/media":
+            target = (query.get("u") or [""])[0]
+            media = load_media(target)
+            if not media:
+                self.send_error(404)
+                return
+            data, kind = media
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", "public, max-age=604800")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/api/rankings/teams":
             self.send_json({"teams": active_teams()})
             return
@@ -2019,6 +2104,26 @@ def remember_disk() -> None:
         )
 
 
+def refresh_rankings() -> None:
+    _rank_teams["at"] = 0.0
+    valve_teams()
+    with _ladder_lock:
+        for book in _ladder.values():
+            book["at"] = 0.0
+    for division in DIVISIONS:
+        load_division(division)
+    remember_disk()
+
+
+def ranking_loop() -> None:
+    while True:
+        time.sleep(600)
+        try:
+            refresh_rankings()
+        except Exception:
+            continue
+
+
 def warm_shared() -> None:
     try:
         valve_teams()
@@ -2038,6 +2143,7 @@ def main() -> None:
     load_env()
     hydrate_caches()
     threading.Thread(target=warm_shared, daemon=True).start()
+    threading.Thread(target=ranking_loop, daemon=True).start()
     port = int(os.environ.get("PORT", str(PORT)))
     host = os.environ.get("HOST", "0.0.0.0" if "PORT" in os.environ else HOST)
     server = ThreadingHTTPServer((host, port), Handler)
