@@ -1,7 +1,7 @@
 const tg = window.Telegram?.WebApp;
 
 function paintChrome() {
-  const color = "#0b111a";
+  const color = "#09090b";
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = color;
   tg?.setHeaderColor?.(color);
@@ -43,6 +43,8 @@ const state = {
   teamKey: null,
   playerKey: null,
   heroKey: null,
+  serieId: null,
+  series: {},
   returnTo: null,
   division: "europe",
   ladderLimit: 100,
@@ -455,6 +457,12 @@ function goBack() {
       renderPlayers();
       return;
     }
+    if (back === "tournaments") {
+      showPage("tournaments");
+      if (state.serieId) renderSerie(state.serieId);
+      else renderTournaments();
+      return;
+    }
     showSchedule();
     return;
   }
@@ -473,6 +481,12 @@ function goBack() {
   if (state.page === "heroes" && state.heroKey) {
     state.heroKey = null;
     renderHeroes();
+    tg?.BackButton?.show?.();
+    return;
+  }
+  if (state.page === "tournaments" && state.serieId) {
+    state.serieId = null;
+    renderTournaments();
     tg?.BackButton?.show?.();
     return;
   }
@@ -838,8 +852,8 @@ async function load({ quiet = false } = {}) {
     }
   }
   const matchOpen = sheetEl.classList.contains("active");
-    paint();
-  if (state.page === "tournaments" && (!quiet || !document.querySelector(".tour-card"))) renderTournaments();
+  paint();
+  if (state.page === "tournaments" && !state.serieId && (!quiet || !document.querySelector(".tour-card"))) renderTournaments();
   if (state.page === "insights" && (!quiet || !document.querySelector("#insights-body .tile"))) renderInsights();
   if (matchOpen && state.page === "match") {
     scheduleEl.classList.remove("active");
@@ -1536,23 +1550,56 @@ document.querySelector("#dateNext").addEventListener("click", () => {
 function tournamentGroups() {
   const groups = new Map();
   for (const match of allCards()) {
-    const name = match.tournament || "Турнир";
-    if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push(match);
+    if (!match.serie_id) continue;
+    const key = String(match.serie_id);
+    if (!groups.has(key)) {
+      groups.set(key, {
+        id: match.serie_id,
+        name: match.tournament || "Турнир",
+        logo: match.league_logo || "",
+        rows: [],
+      });
+    }
+    const group = groups.get(key);
+    group.rows.push(match);
+    if (!group.logo && match.league_logo) group.logo = match.league_logo;
   }
-  return [...groups.entries()].sort((a, b) => {
-    const rank = (rows) => (rows.some((match) => match.status === "running") ? 0 : rows.some((match) => match.status !== "finished") ? 1 : 2);
-    return rank(a[1]) - rank(b[1]) || b[1].length - a[1].length;
+  const rank = (rows) => (rows.some((match) => match.status === "running") ? 0 : rows.some((match) => match.status !== "finished") ? 1 : 2);
+  return [...groups.values()].sort((a, b) => rank(a.rows) - rank(b.rows) || b.rows.length - a.rows.length);
+}
+
+function operatorMark(name, logo, large) {
+  const mark = el("span", `op-logo${large ? " large" : ""}`);
+  const letters = markLetters(name);
+  if (!logo) {
+    mark.textContent = letters;
+    return mark;
+  }
+  const img = document.createElement("img");
+  img.alt = "";
+  img.src = logo;
+  img.addEventListener("error", () => {
+    img.remove();
+    mark.textContent = letters;
   });
+  mark.append(img);
+  return mark;
+}
+
+function markLetters(name) {
+  const parts = String(name || "").split(/[^A-Za-z0-9А-Яа-яЁё]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return (parts[0] || "?").slice(0, 2).toUpperCase();
 }
 
 function renderTournaments() {
+  state.serieId = null;
   const root = document.querySelector("#tournaments-body");
   root.replaceChildren();
   const head = el("div", "section-head");
   const titles = el("div");
   titles.append(el("h2", null, "Турниры"));
-  titles.append(el("p", null, "Только турниры из текущей ленты матчей"));
+  titles.append(el("p", null, "События из текущей ленты"));
   const jump = el("button", "button", "Сводка");
   jump.type = "button";
   jump.addEventListener("click", () => {
@@ -1560,29 +1607,239 @@ function renderTournaments() {
     renderInsights();
   });
   head.append(titles, jump);
-  const list = el("div", "stack");
+  const list = el("div", "tour-list");
   const groups = tournamentGroups();
   if (!groups.length) list.append(el("p", "hint", "Турниры появятся вместе с расписанием."));
-  for (const [name, rows] of groups) {
-    const live = rows.filter((match) => match.status === "running").length;
-    const soon = rows.filter((match) => match.status !== "running" && match.status !== "finished").length;
-    const done = rows.filter((match) => match.status === "finished").length;
+  for (const group of groups) {
+    const live = group.rows.filter((match) => match.status === "running").length;
+    const soon = group.rows.filter((match) => match.status !== "running" && match.status !== "finished").length;
+    const done = group.rows.filter((match) => match.status === "finished").length;
     const card = el("button", "tour-card");
     card.type = "button";
-    card.append(el("b", null, name));
-    const meta = el("span", null, [`матчей ${rows.length}`, live ? `лайв ${live}` : "", soon ? `скоро ${soon}` : "", done ? `итог ${done}` : ""].filter(Boolean).join(" · "));
-    card.append(meta);
-    if (rows[0]?.tier === "1") card.append(el("em", null, "Тир 1"));
-    card.addEventListener("click", () => {
-      state.tournament = name;
-      state.liveOnly = false;
-      showSchedule();
-      paint();
-    });
+    const copy = el("span", "tour-copy");
+    copy.append(el("b", null, group.name));
+    copy.append(el("span", null, [`матчей ${group.rows.length}`, live ? `лайв ${live}` : "", soon ? `скоро ${soon}` : "", done ? `итог ${done}` : ""].filter(Boolean).join(" · ")));
+    const tier = tierMark(group.rows);
+    copy.append(el("em", tier.tier === "1" ? "" : "tier-soft", tier.text));
+    card.append(operatorMark(group.name, group.logo), copy);
+    card.addEventListener("click", () => renderSerie(group.id));
     list.append(card);
   }
   for (const node of [head, list]) node.classList.add("rise-in");
   root.append(head, list);
+}
+
+function tierMark(rows) {
+  if (rows.some((match) => match.tier === "1")) return { text: "Тир 1", tier: "1" };
+  const title = String(rows[0]?.tournament || "").toLowerCase();
+  if (title.includes("qualif")) return { text: "Квалификация", tier: "q" };
+  return { text: "Тир 2", tier: "2" };
+}
+
+function stageLabel(name) {
+  const text = String(name || "Этап");
+  const low = text.toLowerCase();
+  if (low === "group stage") return "Групповой этап";
+  if (low === "playoffs" || low === "playoff") return "Плей-офф";
+  const group = low.match(/^group\s+([a-z0-9]+)$/);
+  if (group) return `Группа ${group[1].toUpperCase()}`;
+  return text;
+}
+
+function roundLabel(name) {
+  return String(name || "Матч")
+    .replace(/Upper Bracket/gi, "Верхняя сетка")
+    .replace(/Lower Bracket/gi, "Нижняя сетка")
+    .replace(/Grand Final/gi, "Гранд-финал")
+    .replace(/Quarterfinal/gi, "четвертьфинал")
+    .replace(/Semifinal/gi, "полуфинал")
+    .replace(/\bFinal\b/gi, "финал")
+    .replace(/\bRound\b/gi, "раунд");
+}
+
+function roundKey(name) {
+  return String(name || "Матч").replace(/\s+match\s+\d+$/i, "").replace(/\s+\d+$/, "").trim();
+}
+
+function roundRank(name) {
+  const text = name.toLowerCase();
+  if (text.includes("grand")) return 100;
+  if (text.includes("decider") || text.includes("third")) return 90;
+  const side = text.includes("lower") ? 40 : text.includes("upper") ? 0 : 70;
+  let step = 20;
+  if ((text.includes("round") && !text.includes("final")) || text.includes("round of")) step = 0;
+  else if (text.includes("quarter")) step = 8;
+  else if (text.includes("semi")) step = 16;
+  else if (text.includes("final")) step = 24;
+  return side + step;
+}
+
+function bracketMatch(match, byId) {
+  const [left, right] = match.teams || [];
+  const card = el("div", "bmatch");
+  const sources = (match.sources || []).map((source) => sourceLine(source, byId)).filter(Boolean);
+  if (sources.length) {
+    const from = el("div", "flow-sources");
+    for (const line of sources) from.append(el("span", null, line));
+    card.append(from);
+  }
+  card.append(teamLine(left, right, match.status), teamLine(right, left, match.status));
+  if (match.bo) card.append(el("small", "bo-mini", `BO${match.bo}`));
+  const known = allCards().find((item) => String(item.id) === String(match.id));
+  if (known) {
+    card.classList.add("link");
+    card.addEventListener("click", () => {
+      openMatch(known);
+      state.returnTo = "tournaments";
+    });
+  }
+  return card;
+}
+
+function sourceLine(source, byId) {
+  const word = source.type === "loser" ? "проигравший" : "победитель";
+  const prev = byId?.get(source.id);
+  if (!prev) return word;
+  const [left, right] = prev.teams || [];
+  const pair = `${left?.acronym || left?.name || "TBD"} — ${right?.acronym || right?.name || "TBD"}`;
+  const round = shortRound(prev.round || "");
+  return round ? `${word} · ${round}: ${pair}` : `${word}: ${pair}`;
+}
+
+function teamLine(team, other, status) {
+  const row = el("div", "bteam");
+  const side = team || { name: "TBD", acronym: "TBD", score: null };
+  row.append(crest(side, "sm"), el("span", null, side.acronym || side.name || "TBD"));
+  const value = side.score == null ? "–" : String(side.score);
+  row.append(el("b", null, value));
+  if (status === "finished" && side.score != null && other?.score != null && side.score !== other.score) {
+    row.classList.add(side.score > other.score ? "win" : "lose");
+  }
+  return row;
+}
+
+function renderSerie(id) {
+  state.serieId = id;
+  const root = document.querySelector("#tournaments-body");
+  const cached = state.series[id];
+  if (cached) {
+    drawSerie(root, cached);
+    return;
+  }
+  root.replaceChildren(el("p", "hint", "Собираю группы и сетку…"));
+  fetch(`/api/series/${id}`)
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => {
+      if (String(state.serieId) !== String(id)) return;
+      if (!body || !body.stages) {
+        root.replaceChildren(el("p", "hint", "Страница турнира не загрузилась."));
+        return;
+      }
+      state.series[id] = body;
+      drawSerie(root, body);
+    })
+    .catch(() => {
+      if (String(state.serieId) === String(id)) root.replaceChildren(el("p", "hint", "Страница турнира не загрузилась."));
+    });
+}
+
+function drawSerie(root, page) {
+  root.replaceChildren();
+  const back = el("button", "button", "← Все турниры");
+  back.type = "button";
+  back.addEventListener("click", () => renderTournaments());
+  const head = el("div", "serie-head");
+  const info = el("div");
+  const tier = tierMark(allCards().filter((match) => String(match.serie_id) === String(page.id)));
+  info.append(el("h2", null, page.name || "Турнир"));
+  info.append(el("p", null, `${tier.text} · группы и сетка по данным турнира`));
+  head.append(operatorMark(page.name, page.logo, true), info);
+  const stack = el("div", "stack");
+  if (!page.stages?.length) stack.append(el("p", "hint", "Этапы этого турнира ещё не опубликованы."));
+  for (const stage of page.stages || []) {
+    const block = el("section", "stage");
+    block.append(el("h3", "stage-title", stageLabel(stage.name || "Этап")));
+    if (stage.kind === "group" && stage.table?.length) block.append(groupTable(stage.table));
+    else if (stage.kind === "bracket" && stage.matches?.length) block.append(bracketGrid(stage.matches));
+    else if (stage.matches?.length) {
+      const list = el("div", "match-list");
+      for (const match of stage.matches) list.append(bracketMatch(match));
+      block.append(list);
+    } else block.append(el("p", "hint", "Для этого этапа таблицы и сетки пока нет."));
+    stack.append(block);
+  }
+  for (const node of [back, head, stack]) node.classList.add("rise-in");
+  root.append(back, head, stack);
+}
+
+function groupTable(rows) {
+  const table = el("div", "group-grid");
+  const head = el("div", "group-head");
+  for (const label of ["#", "Команда", "Серии", "Карты"]) head.append(el("span", null, label));
+  table.append(head);
+  const sorted = [...rows].sort((a, b) => (a.rank || 99) - (b.rank || 99));
+  for (const row of sorted) {
+    const line = el("div", "group-line");
+    const who = el("span", "table-team");
+    who.append(crest({ name: row.name, acronym: row.acronym, logo: row.logo }, "sm"), el("span", null, row.name || row.acronym || "TBD"));
+    line.append(el("span", null, row.rank ? String(row.rank) : ""), who, el("span", "num", `${row.wins}–${row.losses}`), el("span", "num", `${row.map_wins}–${row.map_losses}`));
+    table.append(line);
+  }
+  return table;
+}
+
+function bracketSide(name) {
+  const text = String(name || "").toLowerCase();
+  if (text.includes("grand")) return "grand";
+  if (text.includes("lower")) return "lower";
+  if (text.includes("upper")) return "upper";
+  return "other";
+}
+
+function shortRound(name) {
+  return roundLabel(name)
+    .replace(/^Верхняя сетка\s*/i, "")
+    .replace(/^Нижняя сетка\s*/i, "")
+    .replace(/^Гранд-финал$/i, "Гранд-финал");
+}
+
+function bracketGrid(matches) {
+  const lanes = [
+    ["upper", "Верхняя сетка"],
+    ["lower", "Нижняя сетка"],
+    ["grand", "Гранд-финал"],
+    ["other", "Сетка"],
+  ];
+  const board = el("div", "bracket-board");
+  for (const [side, title] of lanes) {
+    const rows = matches.filter((match) => bracketSide(match.round) === side);
+    if (!rows.length) continue;
+    const section = el("section", "bracket-lane");
+    section.append(el("h3", null, title));
+    const columns = new Map();
+    for (const match of rows) {
+      const key = roundKey(match.round);
+      if (!columns.has(key)) columns.set(key, []);
+      columns.get(key).push(match);
+    }
+    const ordered = [...columns.entries()].sort((a, b) => roundRank(a[0]) - roundRank(b[0]) || a[0].localeCompare(b[0]));
+    const byId = new Map(matches.map((match) => [match.id, match]));
+    const grid = el("div", "bracket flow");
+    ordered.forEach(([name, list], index) => {
+      const column = el("div", "round-block");
+      const head = el("h4");
+      head.append(el("span", "round-index", String(index + 1)));
+      head.append(document.createTextNode(shortRound(name) || title));
+      column.append(head);
+      list.sort((a, b) => new Date(a.scheduled_at || 0) - new Date(b.scheduled_at || 0));
+      for (const match of list) column.append(bracketMatch(match, byId));
+      grid.append(column);
+      if (index < ordered.length - 1) grid.append(el("div", "flow-next", "дальше"));
+    });
+    section.append(grid);
+    board.append(section);
+  }
+  return board;
 }
 
 const ATTRS = { str: "Сила", agi: "Ловкость", int: "Интеллект", all: "Универсал" };
@@ -1710,9 +1967,9 @@ function renderInsights() {
   }
   const tours = el("article", "card");
   tours.append(el("div", "card-title", "Турниры по числу матчей"));
-  for (const [name, matches] of groups.slice(0, 6)) {
+  for (const group of groups.slice(0, 6)) {
     const row = el("div", "mini-player");
-    row.append(el("b", null, name), el("span", "right", String(matches.length)));
+    row.append(el("b", null, group.name), el("span", "right", String(group.rows.length)));
     tours.append(row);
   }
   const stack = el("div", "stack");
@@ -1726,6 +1983,7 @@ document.querySelectorAll("[data-page]").forEach((button) => {
     state.teamKey = null;
     state.playerKey = null;
     state.heroKey = null;
+    state.serieId = null;
     const page = button.dataset.page;
     if (page === "schedule") showSchedule();
     else if (page === "teams") {

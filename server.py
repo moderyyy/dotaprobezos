@@ -134,6 +134,9 @@ def normalize(match: dict) -> dict:
     while len(opponents) < 2:
         opponents.append(None)
     when = match.get("scheduled_at") or match.get("begin_at")
+    league = match.get("league") or {}
+    serie = match.get("serie") or {}
+    tournament = match.get("tournament") or {}
     return {
         "id": match.get("id"),
         "status": match.get("status") or "not_started",
@@ -141,11 +144,38 @@ def normalize(match: dict) -> dict:
         "bo": match.get("number_of_games") or 1,
         "tournament": title,
         "stage": stage,
+        "league": (league.get("name") or "").strip(),
+        "league_logo": league.get("image_url") or league_logo((league.get("name") or "").strip()),
+        "serie_id": serie.get("id"),
+        "tournament_id": tournament.get("id"),
         "map": map_number(match),
         "teams": [team_view(opponents[0], results), team_view(opponents[1], results)],
         "games": games_view(match),
         "streams": streams_view(match),
     }
+
+
+def panda_json(token: str, path: str, params: dict | None = None):
+    query = urllib.parse.urlencode(params or {})
+    url = f"https://api.pandascore.co{path}"
+    if query:
+        url += "?" + query
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "dotaprobezos/0.1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        error.read()
+        raise RuntimeError(f"PandaScore ответил {error.code}") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError("Нет связи с PandaScore") from error
 
 
 def fetch_list(token: str, path: str, params: dict) -> list:
@@ -1329,6 +1359,9 @@ _file_urls: dict[str, str] = {}
 LEAGUE_FILES = (
     ("dreamleague", "File:DreamLeague 2023 icon lightmode.png"),
     ("blast", "File:BLAST SLAM Dota icon lightmode.png"),
+    ("esportsprocircuit", "File:Esports Pro Circuit icon lightmode.png"),
+    ("epl", "File:European Pro League allmode.png"),
+    ("cisbattle", "File:NarodCast allmode.png"),
     ("esl", "File:ESL One 2025 icon lightmode.png"),
     ("worldcup", "File:Esports World Cup 2024 icon lightmode.png"),
     ("international", "File:The International 2025 icon lightmode.png"),
@@ -1566,22 +1599,27 @@ def league_logo(name: str) -> str:
     key = norm_name(name)
     if not key:
         return ""
-    if key in _league_logos:
-        return public_image(_league_logos[key])
-    stored = cached_media("league-logos.json", key)
-    if stored is not None:
-        _league_logos[key] = stored
-        return public_image(stored)
     low = (name or "").lower().replace(" ", "")
     filename = ""
     for token, candidate in LEAGUE_FILES:
         if token in low:
             filename = candidate
             break
-    url = file_url(filename) if filename else ""
-    _league_logos[key] = url
-    store_media("league-logos.json", key, url)
-    return public_image(url)
+    if filename:
+        url = file_url(filename)
+        if url:
+            _league_logos[key] = url
+            store_media("league-logos.json", key, url)
+            return public_image(url)
+    if key in _league_logos:
+        return public_image(_league_logos[key])
+    stored = cached_media("league-logos.json", key)
+    if stored is not None:
+        _league_logos[key] = stored
+        return public_image(stored)
+    _league_logos[key] = ""
+    store_media("league-logos.json", key, "")
+    return ""
 
 
 def roster_cards(team_id: int, tag: str, with_heroes: bool) -> list[dict]:
@@ -1962,6 +2000,118 @@ def hero_catalog() -> list[dict]:
     return rows
 
 
+_series_pages: dict[int, dict] = {}
+
+
+def playoff_round(name: str) -> bool:
+    low = (name or "").lower()
+    words = ("bracket", "final", "semi", "quarter", "decider", "playoff", "upper", "lower")
+    return any(word in low for word in words)
+
+
+def brief_match(match: dict) -> dict:
+    results = match.get("results") or []
+    opponents = list(match.get("opponents") or [])
+    while len(opponents) < 2:
+        opponents.append(None)
+    raw_name = (match.get("name") or "").strip()
+    round_name = raw_name.split(":", 1)[0].strip() if ":" in raw_name else raw_name
+    sources = []
+    for item in match.get("previous_matches") or []:
+        if not isinstance(item, dict) or not isinstance(item.get("match_id"), int):
+            continue
+        kind = item.get("type") if item.get("type") in {"winner", "loser"} else ""
+        sources.append({"id": item["match_id"], "type": kind})
+    return {
+        "id": match.get("id"),
+        "round": round_name,
+        "status": match.get("status") or "",
+        "bo": match.get("number_of_games") or 1,
+        "scheduled_at": match.get("scheduled_at") or match.get("begin_at"),
+        "teams": [team_view(opponents[0], results), team_view(opponents[1], results)],
+        "sources": sources,
+    }
+
+
+def standing_row(item: dict) -> dict:
+    team = item.get("team") or {}
+    return {
+        "rank": item.get("rank"),
+        "wins": item.get("wins") or 0,
+        "losses": item.get("losses") or 0,
+        "map_wins": item.get("game_wins") or 0,
+        "map_losses": item.get("game_losses") or 0,
+        "name": team.get("name") or "TBD",
+        "acronym": team.get("acronym") or "",
+        "logo": team.get("image_url") or "",
+    }
+
+
+def serie_page(serie_id: int) -> dict | None:
+    now = time.time()
+    cached = _series_pages.get(serie_id)
+    if cached and cached.get("body") and now - cached["at"] < 600:
+        return cached["body"]
+    token = os.environ.get("PANDASCORE_TOKEN", "").strip()
+    if not token:
+        return cached["body"] if cached else None
+    try:
+        info = panda_json(token, f"/series/{serie_id}")
+        tournaments = panda_json(token, f"/series/{serie_id}/tournaments", {"sort": "begin_at", "per_page": 50})
+    except (RuntimeError, urllib.error.URLError, json.JSONDecodeError, TimeoutError, OSError):
+        return cached["body"] if cached else None
+    if not isinstance(info, dict) or not isinstance(tournaments, list):
+        return cached["body"] if cached else None
+    league = info.get("league") or {}
+    league_name = (league.get("name") or "").strip()
+    serie_name = (info.get("full_name") or info.get("name") or "").strip()
+    if league_name and serie_name and serie_name.lower() not in league_name.lower() and league_name.lower() not in serie_name.lower():
+        title = f"{league_name} · {serie_name}"
+    else:
+        title = league_name or serie_name or "Турнир"
+    stages = []
+    for tour in tournaments:
+        if not isinstance(tour, dict) or not isinstance(tour.get("id"), int):
+            continue
+        matches = []
+        table = []
+        if tour.get("has_bracket"):
+            try:
+                raw = panda_json(token, f"/tournaments/{tour['id']}/brackets", {"per_page": 100})
+            except (RuntimeError, urllib.error.URLError, json.JSONDecodeError, TimeoutError, OSError):
+                raw = []
+            if isinstance(raw, list):
+                matches = [brief_match(item) for item in raw if isinstance(item, dict)]
+        playoff = any(playoff_round(item["round"]) for item in matches)
+        if not playoff:
+            try:
+                raw = panda_json(token, f"/tournaments/{tour['id']}/standings", {"per_page": 100})
+            except (RuntimeError, urllib.error.URLError, json.JSONDecodeError, TimeoutError, OSError):
+                raw = []
+            if isinstance(raw, list):
+                table = [standing_row(item) for item in raw if isinstance(item, dict)]
+            if table:
+                matches = []
+        stages.append(
+            {
+                "name": tour.get("name") or "Этап",
+                "kind": "bracket" if matches and playoff else "group" if table else "matches",
+                "begin": tour.get("begin_at") or "",
+                "matches": matches,
+                "table": table,
+            }
+        )
+    stages.sort(key=lambda stage: (0 if stage["kind"] != "bracket" else 1, stage["begin"] or ""))
+    body = {
+        "id": serie_id,
+        "name": title,
+        "logo": league.get("image_url") or league_logo(league_name),
+        "stages": stages,
+    }
+    _series_pages[serie_id] = {"at": now, "body": body}
+    return body
+
+
 class Handler(BaseHTTPRequestHandler):
     def send_json(self, body: dict, status: int = 200) -> None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -1992,6 +2142,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/heroes":
             self.send_json({"heroes": hero_catalog()})
+            return
+        if path.startswith("/api/series/"):
+            raw_id = path.removeprefix("/api/series/").strip("/")
+            if not raw_id.isdigit():
+                self.send_error(404)
+                return
+            page = serie_page(int(raw_id))
+            if page is None:
+                self.send_json({"error": "Турнир не загрузился"}, 502)
+                return
+            self.send_json(page)
             return
         if path == "/api/rankings/teams":
             self.send_json({"teams": active_teams()})
