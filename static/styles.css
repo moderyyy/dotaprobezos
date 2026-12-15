@@ -306,7 +306,7 @@ a {
   font-weight: 900;
   letter-spacing: 0.08em;
 }
-.score span {
+.score span.lead {
   color: var(--lime);
 }
 .tabs {
@@ -536,24 +536,43 @@ a {
 }
 .roster {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 9px;
+  grid-template-columns: 1fr;
+  gap: 8px;
 }
 .roster-card {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "photo name ladder"
+    "photo heroes heroes";
+  align-items: center;
+  gap: 2px 10px;
+  width: 100%;
   background: #101a27;
   border: 1px solid var(--line);
   border-radius: 11px;
-  padding: 13px 7px;
-  text-align: center;
+  padding: 8px 10px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
-.roster-card .face {
-  width: 52px;
-  height: 52px;
-  margin: 0 auto 8px;
-  font-size: 17px;
+.roster-card > .face {
+  grid-area: photo;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  border-radius: 50%;
+  font-size: 16px;
 }
 .roster-card b {
-  display: block;
+  grid-area: name;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.roster-card .ladder {
+  grid-area: ladder;
 }
 .roster-card small {
   color: var(--muted);
@@ -937,7 +956,7 @@ td {
   font-weight: 800;
   letter-spacing: 0.04em;
 }
-.m-score span {
+.m-score span.lead {
   color: var(--lime);
 }
 .m-score.none {
@@ -1190,7 +1209,7 @@ button.res {
     font-size: 19px;
   }
   .roster {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
   }
   .team-banner {
     padding: 14px;
@@ -1688,10 +1707,11 @@ button.rank-row {
   color: var(--lime);
 }
 .sig {
+  grid-area: heroes;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 4px;
-  margin-top: 8px;
+  margin: 0;
 }
 .sig .face {
   width: 34px;
@@ -1773,6 +1793,20 @@ button.rank-row {
 .map-card.is-on {
   border-color: #577d3d;
 }
+.map-stat-body {
+  transform-origin: top center;
+  animation: map-unfold 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes map-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scaleY(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
 .map-card-top {
   width: 100%;
   display: flex;
@@ -1797,6 +1831,54 @@ button.rank-row {
 }
 .map-stat-body {
   padding: 0 12px 12px;
+}
+.hist {
+  display: grid;
+  gap: 6px;
+}
+.hist-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto auto auto auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #101a27;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hist-league img,
+.hist-league .crest {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.hist-opp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hist-opp b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.hist-score,
+.hist-time,
+.hist-date {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hist-time,
+.hist-date {
+  color: var(--muted);
 }
 .player-pick.locked {
   opacity: 0.7;
@@ -1835,5 +1917,18 @@ button.rank-row {
 @media (max-width: 900px) {
   .sched.solo {
     grid-template-columns: 1fr;
+  }
+  .hist-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto auto auto;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .hist-date {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-stat-body {
+    animation: none;
   }
 }

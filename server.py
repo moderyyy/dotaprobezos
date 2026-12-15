@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
+import re
 import ssl
 import threading
 import time
@@ -315,13 +317,19 @@ def norm_name(value: str | None) -> str:
 
 def same_team(team: dict, steam_name: str) -> bool:
     other = norm_name(steam_name)
-    if len(other) < 3:
+    if len(other) < 2:
         return False
     keys = [norm_name(team.get("name")), norm_name(team.get("acronym"))]
-    keys = [key for key in keys if len(key) >= 3]
+    keys = [key for key in keys if len(key) >= 2]
     if other in keys:
         return True
-    return any(len(key) >= 5 and (key in other or other in key) for key in keys)
+    for key in keys:
+        if len(key) >= 5 and len(other) >= 5 and (key in other or other in key):
+            return True
+        short, long = (other, key) if len(other) <= len(key) else (key, other)
+        if 2 <= len(short) <= 4 and long.startswith(short) and len(long) - len(short) <= 3:
+            return True
+    return False
 
 
 def steam_get(path: str, params: dict) -> dict:
@@ -449,23 +457,32 @@ def live_games(token: str) -> list[dict]:
     return games
 
 
-def matching_board(match: dict, games: list[dict], heroes: dict[int, str]) -> dict | None:
+def find_live_game(match: dict, games: list[dict]) -> dict | None:
     teams = match.get("teams") or []
     if len(teams) < 2:
         return None
+    left, right = teams[0], teams[1]
     for game in games:
         radiant = ((game.get("radiant_team") or {}).get("team_name")) or ""
         dire = ((game.get("dire_team") or {}).get("team_name")) or ""
-        left, right = teams[0], teams[1]
         paired = (same_team(left, radiant) and same_team(right, dire)) or (
             same_team(left, dire) and same_team(right, radiant)
         )
         if paired:
-            board = board_view(game, heroes)
-            if board is not None:
-                board["match_id"] = game.get("match_id")
-            return board
+            return game
     return None
+
+
+def fill_logo(team: dict) -> None:
+    if team.get("logo") or team.get("logo_dark") or team.get("logo_light"):
+        return
+    club = catalog_team(team.get("name") or "") or catalog_team(team.get("acronym") or "")
+    if not club:
+        return
+    if club.get("logo"):
+        team["logo"] = club["logo"]
+    if not team.get("acronym") and club.get("tag"):
+        team["acronym"] = club["tag"]
 
 
 _league_book = {"at": 0.0, "tiers": {}, "names": {}}
@@ -524,19 +541,19 @@ def steam_card(game: dict, heroes: dict[int, str]) -> dict | None:
     board = board_view(game, heroes)
     series = game.get("series_type")
     best_of = {1: 3, 2: 5}.get(series, 1)
-    kill_score = {
-        "radiant": ((board or {}).get("radiant") or {}).get("score"),
-        "dire": ((board or {}).get("dire") or {}).get("score"),
-    }
+    radiant_wins = game.get("radiant_series_wins") if isinstance(game.get("radiant_series_wins"), int) else 0
+    dire_wins = game.get("dire_series_wins") if isinstance(game.get("dire_series_wins"), int) else 0
 
-    def team_card(raw: dict, name: str, fallback: str, side: str) -> dict:
+    def team_card(raw: dict, name: str, fallback: str, wins: int) -> dict:
         team_id = raw.get("team_id")
         title = name or fallback
+        club = catalog_team(title)
         return {
             "id": f"steam:{team_id}" if team_id else None,
-            "name": title,
-            "acronym": title[:3],
-            "score": kill_score[side],
+            "name": (club or {}).get("name") or title,
+            "acronym": (club or {}).get("tag") or title[:3],
+            "logo": (club or {}).get("logo") or "",
+            "score": wins,
         }
 
     spectators = game.get("spectators") if isinstance(game.get("spectators"), int) else 0
@@ -551,8 +568,8 @@ def steam_card(game: dict, heroes: dict[int, str]) -> dict | None:
         "stage": f"серия {wins}" if best_of > 1 else None,
         "map": None,
         "teams": [
-            team_card(radiant, radiant_name, "Свет", "radiant"),
-            team_card(dire, dire_name, "Тьма", "dire"),
+            team_card(radiant, radiant_name, "Свет", radiant_wins),
+            team_card(dire, dire_name, "Тьма", dire_wins),
         ],
         "games": [],
         "streams": [],
@@ -580,7 +597,51 @@ def attach_live(matches: list[dict]) -> None:
     games = live_games(token) if token else []
     heroes = hero_names(token) if token else {}
     for match in matches:
-        match["live"] = matching_board(match, games, heroes) if games else None
+        for team in match.get("teams") or []:
+            if isinstance(team, dict):
+                fill_logo(team)
+        game = find_live_game(match, games) if games else None
+        board = board_view(game, heroes) if game else None
+        if board is None:
+            match["live"] = None
+            continue
+        board["match_id"] = game.get("match_id")
+        match["live"] = board
+        if match.get("status") != "finished":
+            match["status"] = "running"
+        teams = match.get("teams") or []
+        if len(teams) < 2:
+            continue
+        left, right = teams
+        radiant = ((game.get("radiant_team") or {}).get("team_name")) or ""
+        radiant_wins = game.get("radiant_series_wins") if isinstance(game.get("radiant_series_wins"), int) else 0
+        dire_wins = game.get("dire_series_wins") if isinstance(game.get("dire_series_wins"), int) else 0
+        series = (radiant_wins, dire_wins) if same_team(left, radiant) else (dire_wins, radiant_wins)
+        if left.get("score") in (None, 0) and right.get("score") in (None, 0) and (series[0] or series[1]):
+            left["score"] = series[0]
+            right["score"] = series[1]
+
+
+def live_duplicates(matches: list[dict]) -> list[dict]:
+    cards = []
+    for card in steam_cards():
+        teams = card.get("teams") or []
+        if len(teams) < 2:
+            continue
+        covered = False
+        for match in matches:
+            sides = match.get("teams") or []
+            if len(sides) < 2:
+                continue
+            same = (same_team(sides[0], teams[0].get("name") or "") and same_team(sides[1], teams[1].get("name") or "")) or (
+                same_team(sides[0], teams[1].get("name") or "") and same_team(sides[1], teams[0].get("name") or "")
+            )
+            if same:
+                covered = True
+                break
+        if not covered:
+            cards.append(card)
+    return cards
 
 
 def names_match(left: str, right: str) -> bool:
@@ -996,7 +1057,7 @@ def team_by_id(team_id: int) -> dict | None:
 
 def catalog_team(name: str) -> dict | None:
     target = norm_name(name)
-    if len(target) < 3:
+    if len(target) < 2:
         return None
     alias = NAME_ALIASES.get(target)
     if alias:
@@ -1014,12 +1075,33 @@ def catalog_team(name: str) -> dict | None:
     tagged = [
         row
         for row in valve_teams()
-        if row["id"] not in REPLACED_TEAMS and norm_name(row.get("tag")) == target and len(target) >= 3
+        if row["id"] not in REPLACED_TEAMS and norm_name(row.get("tag")) == target and len(target) >= 2
     ]
     if not tagged:
         return None
     tagged.sort(key=lambda row: row.get("last") or 0, reverse=True)
     return tagged[0]
+
+
+_pro_matches = {"at": 0.0, "by_id": {}}
+
+
+def pro_match_index() -> dict:
+    now = time.time()
+    if _pro_matches["by_id"] and now - _pro_matches["at"] < 600:
+        return _pro_matches["by_id"]
+    try:
+        payload = opendota_get("/api/proMatches")
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return _pro_matches["by_id"]
+    by_id = {}
+    if isinstance(payload, list):
+        for row in payload:
+            if isinstance(row, dict) and isinstance(row.get("match_id"), int):
+                by_id[row["match_id"]] = row
+    if by_id:
+        _pro_matches.update(at=now, by_id=by_id)
+    return _pro_matches["by_id"]
 
 
 def team_match_rows(team_id: int) -> list[dict]:
@@ -1239,6 +1321,209 @@ def player_hero_rows(account_id: int, names: dict[int, str]) -> list[dict]:
     return rows
 
 
+_media_lock = threading.Lock()
+_portrait_cache: dict[str, dict] = {}
+_league_logos: dict[str, str] = {}
+_file_urls: dict[str, str] = {}
+LEAGUE_FILES = (
+    ("dreamleague", "File:DreamLeague 2023 icon lightmode.png"),
+    ("blast", "File:BLAST SLAM Dota icon lightmode.png"),
+    ("esl", "File:ESL One 2025 icon lightmode.png"),
+    ("worldcup", "File:Esports World Cup 2024 icon lightmode.png"),
+    ("international", "File:The International 2025 icon lightmode.png"),
+)
+
+
+def liquipedia_get(params: dict):
+    query = urllib.parse.urlencode(params)
+    request = urllib.request.Request(
+        f"https://liquipedia.net/dota2/api.php?{query}",
+        headers={
+            "User-Agent": "dotaprobezos/0.1 (personal dota schedule)",
+            "Accept": "application/json",
+            "Accept-Encoding": "gzip",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            raw = response.read()
+            if response.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
+            return json.loads(raw.decode("utf-8"))
+    except (urllib.error.URLError, json.JSONDecodeError, TimeoutError, OSError, gzip.BadGzipFile):
+        return {}
+
+
+def file_url(title: str) -> str:
+    if not title:
+        return ""
+    if title in _file_urls:
+        return _file_urls[title]
+    body = liquipedia_get(
+        {"action": "query", "format": "json", "prop": "imageinfo", "iiprop": "url", "titles": title}
+    )
+    url = ""
+    pages = ((body.get("query") or {}).get("pages") or {}) if isinstance(body, dict) else {}
+    for page in pages.values():
+        info = page.get("imageinfo") if isinstance(page, dict) else None
+        if info and isinstance(info[0], dict):
+            url = info[0].get("url") or ""
+    _file_urls[title] = url
+    return url
+
+
+def page_images(title: str) -> tuple[list, str]:
+    body = liquipedia_get(
+        {
+            "action": "query",
+            "format": "json",
+            "prop": "images",
+            "imlimit": "50",
+            "redirects": "1",
+            "titles": title,
+        }
+    )
+    if not isinstance(body, dict):
+        return [], title
+    query = body.get("query") or {}
+    redirects = query.get("redirects") or []
+    resolved = title
+    if redirects and isinstance(redirects[-1], dict) and redirects[-1].get("to"):
+        resolved = redirects[-1]["to"]
+    images = []
+    for page in (query.get("pages") or {}).values():
+        if isinstance(page, dict) and not page.get("missing"):
+            images.extend(page.get("images") or [])
+    return images, resolved
+
+
+def portrait_needles(name: str) -> list[str]:
+    raw = re.sub(r"\s*\(.*\)", "", name).strip().lower().replace("_", " ")
+    plain = re.sub(r"[^0-9a-z ]", "", raw).strip()
+    needles = []
+    for item in (raw, plain):
+        if len(item) >= 3 and item not in needles:
+            needles.append(item)
+    return needles
+
+
+def pick_portrait(name: str, files: list) -> str:
+    needles = portrait_needles(name)
+    if not needles:
+        return ""
+    best = ""
+    best_key = (-1, False)
+    blocked = ("icon", "allmode", "logo", "gameasset", "wikiasset", "itemicon", "ability", "darkmode", "lightmode")
+    for item in files:
+        title = item.get("title") if isinstance(item, dict) else ""
+        if not isinstance(title, str):
+            continue
+        low = title.lower().replace("_", " ")
+        if any(word in low for word in blocked):
+            continue
+        label = low[5:].lstrip() if low.startswith("file:") else low
+        if not any(label.startswith(needle) for needle in needles):
+            continue
+        years = [int(year) for year in re.findall(r"20\d\d", label)]
+        event = any(word in label for word in ("world cup", "blast", "epicenter", "masters", "slam", "wallachia", "dota 2"))
+        key = (label.endswith(".webp"), not event, max(years) if years else 0)
+        if key >= best_key:
+            best_key = key
+            best = title
+    return best
+
+
+def search_titles(name: str) -> list[str]:
+    queries = [name.strip()]
+    plain = re.sub(r"[^0-9A-Za-z ._-]", "", name).replace("_", " ").strip()
+    if plain and plain.lower() not in {item.lower() for item in queries}:
+        queries.append(plain)
+    found = []
+    for query in queries:
+        if not query:
+            continue
+        body = liquipedia_get({"action": "opensearch", "format": "json", "limit": "5", "search": query})
+        rows = body[1] if isinstance(body, list) and len(body) > 1 and isinstance(body[1], list) else []
+        for title in rows:
+            if isinstance(title, str) and "/" not in title and title not in found:
+                found.append(title)
+    found.sort(key=lambda title: 0 if "player" in title.lower() else 1)
+    return found
+
+
+def fetch_portrait(name: str) -> str:
+    titles = [name.strip()]
+    for title in search_titles(name):
+        if title.lower() not in {item.lower() for item in titles}:
+            titles.append(title)
+    chosen = ""
+    for title in titles[:3]:
+        images, resolved = page_images(title)
+        chosen = pick_portrait(resolved, images) or pick_portrait(name, images)
+        if chosen:
+            break
+    return file_url(chosen) if chosen else ""
+
+
+def cached_media(path: str, key: str) -> str | None:
+    saved = disk_load(path) or {}
+    urls = saved.get("urls") if isinstance(saved.get("urls"), dict) else {}
+    entry = urls.get(key)
+    if isinstance(entry, dict) and time.time() - float(entry.get("at") or 0) < 7 * 86400:
+        return entry.get("url") or ""
+    return None
+
+
+def store_media(path: str, key: str, url: str) -> None:
+    with _media_lock:
+        saved = disk_load(path) or {}
+        urls = saved.get("urls") if isinstance(saved.get("urls"), dict) else {}
+        urls[key] = {"url": url, "at": time.time()}
+        disk_store(path, {"urls": urls})
+
+
+def portrait_url(name: str) -> str:
+    key = norm_name(name)
+    if not key:
+        return ""
+    with _media_lock:
+        cached = _portrait_cache.get(key)
+        if cached and time.time() - cached["at"] < 7 * 86400:
+            return cached["url"]
+    stored = cached_media("portraits.json", key)
+    if stored is not None:
+        with _media_lock:
+            _portrait_cache[key] = {"at": time.time(), "url": stored}
+        return stored
+    url = fetch_portrait(name)
+    with _media_lock:
+        _portrait_cache[key] = {"at": time.time(), "url": url}
+    store_media("portraits.json", key, url)
+    return url
+
+
+def league_logo(name: str) -> str:
+    key = norm_name(name)
+    if not key:
+        return ""
+    if key in _league_logos:
+        return _league_logos[key]
+    stored = cached_media("league-logos.json", key)
+    if stored is not None:
+        _league_logos[key] = stored
+        return stored
+    low = (name or "").lower().replace(" ", "")
+    filename = ""
+    for token, candidate in LEAGUE_FILES:
+        if token in low:
+            filename = candidate
+            break
+    url = file_url(filename) if filename else ""
+    _league_logos[key] = url
+    store_media("league-logos.json", key, url)
+    return url
+
+
 def roster_cards(team_id: int, tag: str, with_heroes: bool) -> list[dict]:
     key = (team_id, with_heroes)
     cached = _roster_cache.get(key)
@@ -1268,7 +1553,7 @@ def roster_cards(team_id: int, tag: str, with_heroes: bool) -> list[dict]:
         return {
             "account_id": account,
             "name": person,
-            "avatar": (pro or {}).get("avatarfull") or "",
+            "avatar": portrait_url(person),
             "ladder": ladder_place(person, person_tag),
             "games": player.get("games_played") or 0,
             "heroes": player_hero_rows(account, names)[:3] if with_heroes else [],
@@ -1341,30 +1626,41 @@ def team_page(team_id: int) -> dict | None:
         return None
     shown = next((row for row in active_teams() if row["id"] == team_id), base)
     roster = roster_cards(team_id, base.get("tag") or "", True)
+    rows = [row for row in team_match_rows(team_id) if isinstance(row, dict)]
+    recent = rows[:15]
+    recent_wins = 0
+    for row in recent:
+        radiant = bool(row.get("radiant"))
+        if bool(row.get("radiant_win")) == radiant:
+            recent_wins += 1
+    durations = pro_match_index()
     results = []
-    for row in team_match_rows(team_id)[:20]:
-        if not isinstance(row, dict):
-            continue
+    for row in rows[:20]:
         radiant = bool(row.get("radiant"))
         won = bool(row.get("radiant_win")) == radiant
         ours = row.get("radiant_score") if radiant else row.get("dire_score")
         theirs = row.get("dire_score") if radiant else row.get("radiant_score")
+        opponent = row.get("opposing_team_name") or ""
+        club = catalog_team(opponent)
+        extra = durations.get(row.get("match_id")) or {}
+        duration = extra.get("duration") if isinstance(extra.get("duration"), int) else None
         results.append(
             {
                 "match_id": row.get("match_id"),
-                "opponent": row.get("opposing_team_name") or "",
+                "opponent": opponent,
+                "opponent_logo": (club or {}).get("logo") or "",
+                "opponent_tag": (club or {}).get("tag") or "",
                 "score": f"{ours} : {theirs}",
                 "result": "win" if won else "loss",
                 "start": row.get("start_time"),
                 "league": row.get("league_name") or "",
+                "league_logo": league_logo(row.get("league_name") or ""),
+                "duration": duration,
             }
         )
-    wins = base["wins"] or 0
-    losses = base["losses"] or 0
-    total = wins + losses
     body = {
         "team": {**base, "rank": shown.get("rank") or base.get("rank")},
-        "winrate": round(100 * wins / total) if total else 0,
+        "winrate": round(100 * recent_wins / len(recent)) if recent else 0,
         "roster": roster,
         "matches": results,
         "form": [1 if item["result"] == "win" else 0 for item in reversed(results)],
@@ -1416,13 +1712,11 @@ def player_page(account_id: int) -> dict | None:
     if cached and now - cached["at"] < 600:
         return cached["body"]
     try:
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=3) as pool:
             profile_job = pool.submit(opendota_get, f"/api/players/{account_id}")
-            record_job = pool.submit(opendota_get, f"/api/players/{account_id}/wl")
             recent_job = pool.submit(opendota_get, f"/api/players/{account_id}/recentMatches")
             heroes_job = pool.submit(opendota_get, f"/api/players/{account_id}/heroes")
             profile_body = profile_job.result()
-            record = record_job.result()
             recent = recent_job.result()
             heroes = heroes_job.result()
     except (urllib.error.URLError, json.JSONDecodeError, TimeoutError):
@@ -1437,6 +1731,7 @@ def player_page(account_id: int) -> dict | None:
     games = []
     kills = deaths = assists = gpm_sum = 0
     counted = 0
+    recent_wins = 0
     for item in recent if isinstance(recent, list) else []:
         if not isinstance(item, dict):
             continue
@@ -1448,6 +1743,8 @@ def player_page(account_id: int) -> dict | None:
         assists += item.get("assists") or 0
         gpm_sum += item.get("gold_per_min") or 0
         counted += 1
+        if won:
+            recent_wins += 1
         games.append(
             {
                 "hero": names.get(hero_id) or "",
@@ -1460,7 +1757,7 @@ def player_page(account_id: int) -> dict | None:
                 "start": item.get("start_time"),
             }
         )
-        if len(games) >= 12:
+        if len(games) >= 15:
             break
     hero_rows = []
     for hero in heroes if isinstance(heroes, list) else []:
@@ -1479,21 +1776,19 @@ def player_page(account_id: int) -> dict | None:
             }
         )
     hero_rows.sort(key=lambda item: item["games"], reverse=True)
-    wins = (record or {}).get("win") or 0 if isinstance(record, dict) else 0
-    losses = (record or {}).get("lose") or 0 if isinstance(record, dict) else 0
-    total = wins + losses
+    person = profile.get("name") or profile.get("personaname") or listed.get("name") or "Игрок"
     body = {
         "account_id": account_id,
-        "name": profile.get("name") or profile.get("personaname") or listed.get("name") or "Игрок",
-        "avatar": profile.get("avatarfull") or "",
+        "name": person,
+        "avatar": portrait_url(person),
         "country": profile.get("loccountrycode") or "",
         "team": listed.get("team") or pro.get("team_name") or "",
         "team_id": listed.get("team_id") or pro.get("team_id"),
         "rank": listed.get("rank"),
         "leaderboard": profile_body.get("leaderboard_rank") if isinstance(profile_body, dict) else None,
-        "winrate": round(100 * wins / total) if total else 0,
-        "wins": wins,
-        "losses": losses,
+        "winrate": round(100 * recent_wins / counted) if counted else 0,
+        "wins": recent_wins,
+        "losses": counted - recent_wins,
         "kda": f"{round(kills / counted, 1)}/{round(deaths / counted, 1)}/{round(assists / counted, 1)}" if counted else "—",
         "gpm": round(gpm_sum / counted) if counted else 0,
         "matches": games,
@@ -1524,7 +1819,7 @@ def payload() -> tuple[int, dict]:
         if _cache["source"] != "error":
             stamp_tiers(matches)
             attach_live(matches)
-            live = steam_cards()
+            live = live_duplicates(matches)
         return 200, {
             "source": _cache["source"],
             "error": _cache["error"],
@@ -1555,7 +1850,7 @@ def payload() -> tuple[int, dict]:
     if status == 200:
         stamp_tiers(matches)
         attach_live(matches)
-        live = steam_cards()
+        live = live_duplicates(matches)
     return status, {"source": source, "error": error, "matches": matches, "live": live}
 
 

@@ -105,12 +105,27 @@ function cardKind(match) {
   return "soon";
 }
 
+function normTeam(name) {
+  return String(name || "").toLowerCase().replace(/team|esports|gaming/g, " ").replace(/[^a-z0-9]/g, "");
+}
+
+function sameName(a, b) {
+  const left = normTeam(a);
+  const right = normTeam(b);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  if (left.length >= 5 && right.length >= 5 && (left.includes(right) || right.includes(left))) return true;
+  const short = left.length <= right.length ? left : right;
+  const long = left.length <= right.length ? right : left;
+  return short.length >= 2 && short.length <= 4 && long.startsWith(short) && long.length - short.length <= 3;
+}
+
 function samePair(left, right) {
-  const names = (match) => (match.teams || []).map((team) => String(team.name || "").toLowerCase());
+  const names = (match) => (match.teams || []).map((team) => team.name || team.acronym || "");
   const a = names(left);
   const b = names(right);
   if (a.length < 2 || b.length < 2) return false;
-  return (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
+  return (sameName(a[0], b[0]) && sameName(a[1], b[1])) || (sameName(a[0], b[1]) && sameName(a[1], b[0]));
 }
 
 function allCards() {
@@ -166,6 +181,20 @@ function centerMark(match) {
   return [left.score ?? 0, right.score ?? 0];
 }
 
+function paintScore(node, score) {
+  if (!score) {
+    node.textContent = "– : –";
+    return;
+  }
+  const leftLead = score[0] > score[1];
+  const rightLead = score[1] > score[0];
+  node.append(
+    el("span", leftLead ? "lead" : "", String(score[0])),
+    document.createTextNode(" : "),
+    el("span", rightLead ? "lead" : "", String(score[1])),
+  );
+}
+
 function matchCard(match) {
   const kind = cardKind(match);
   const card = el("article", `mcard${kind === "live" ? " live" : ""}${kind === "done" ? " done" : ""}`);
@@ -173,11 +202,7 @@ function matchCard(match) {
   const [left, right] = match.teams;
   const score = centerMark(match);
   const scoreNode = el("div", score ? "m-score" : "m-score none");
-  if (score) {
-    scoreNode.append(el("span", null, String(score[0])), document.createTextNode(` : ${score[1]}`));
-  } else {
-    scoreNode.textContent = "– : –";
-  }
+  paintScore(scoreNode, score);
   const mid = el("div", "m-mid");
   if (kind === "live") mid.append(el("b", "live-t", "LIVE"));
   else mid.append(el("span", kind === "done" ? "ok-t" : "time-t", formatTime(match.scheduled_at)));
@@ -768,8 +793,7 @@ function openMatch(match) {
   rightSide.append(crest(right, ""), el("b", null, right.name));
   const scoreBox = el("div");
   const scoreLine = el("div", "score");
-  if (score) scoreLine.append(el("span", null, String(score[0])), document.createTextNode(` : ${score[1]}`));
-  else scoreLine.textContent = "– : –";
+  paintScore(scoreLine, score);
   scoreBox.append(scoreLine, el("div", "muted small", `Серия до ${match.bo}`));
   teams.append(leftSide, scoreBox, rightSide);
   const holder = el("div", "map-stats");
@@ -996,14 +1020,13 @@ function renderValveTeam(root, page) {
   });
   const banner = el("div", "team-banner");
   const info = el("div");
-  info.append(el("div", "eyebrow", "Профессиональная команда"));
   info.append(el("h2", null, team.name));
   info.append(el("p", null, [team.tag, `место #${team.rank}`].filter(Boolean).join(" · ")));
   banner.append(crest({ name: team.name, acronym: team.tag, logo: team.logo }, ""), info);
   const tiles = el("div", "stats-tiles");
   tiles.style.margin = "12px 0";
   for (const [label, value, note] of [
-    ["Винрейт", `${page.winrate}%`, "за всё время"],
+    ["Винрейт", `${page.winrate}%`, "за 15 карт"],
     ["Рейтинг Valve", `#${team.rank}`, String(team.rating)],
     ["Победы", String(team.wins), ""],
     ["Поражения", String(team.losses), ""],
@@ -1015,7 +1038,6 @@ function renderValveTeam(root, page) {
   }
   const roster = el("article", "card");
   roster.append(el("div", "card-title", "Состав"));
-  roster.append(el("p", "hint", "Фото, место в ладдере и три самых частых героя каждого игрока."));
   if (!(page.roster || []).length) roster.append(el("p", "hint", "Текущий состав не указан."));
   else roster.append(rosterGrid(page.roster, (player) => openRosterPlayer(player, team.name)));
   const formCard = el("article", "card");
@@ -1026,27 +1048,38 @@ function renderValveTeam(root, page) {
   const matches = el("article", "card");
   matches.append(el("div", "card-title", "История карт"));
   matches.append(el("p", "hint", "Это отдельные карты, не счёт серии. Нажми строку, чтобы открыть статистику."));
-  const table = document.createElement("table");
-  const headRow = document.createElement("tr");
-  for (const label of ["Турнир", "Соперник", "Счёт", "Итог", "Дата"]) headRow.append(el("th", null, label));
-  const thead = document.createElement("thead");
-  thead.append(headRow);
-  const tbody = document.createElement("tbody");
+  const list = el("div", "hist");
   for (const match of page.matches || []) {
-    const tr = document.createElement("tr");
-    tr.className = "link-row";
-    tr.append(el("td", null, match.league || "—"));
-    tr.append(el("td", null, match.opponent || "—"));
-    tr.append(el("td", null, match.score || "—"));
-    tr.append(el("td", match.result === "win" ? "win" : "loss", match.result === "win" ? "Победа" : "Поражение"));
-    tr.append(el("td", null, formatUnix(match.start)));
-    tr.addEventListener("click", () => openReplay(match, team.name));
-    tbody.append(tr);
+    const row = el("button", "hist-row");
+    row.type = "button";
+    const league = el("span", "hist-league");
+    if (match.league_logo) {
+      const img = document.createElement("img");
+      img.alt = match.league || "";
+      img.title = match.league || "";
+      img.src = match.league_logo;
+      league.append(img);
+    } else {
+      league.title = match.league || "";
+      league.append(crest({ name: match.league || "?", acronym: (match.league || "?").slice(0, 2) }, "xs"));
+    }
+    const opp = el("span", "hist-opp");
+    opp.append(
+      crest({ name: match.opponent, acronym: match.opponent_tag, logo: match.opponent_logo }, "xs"),
+      el("b", null, match.opponent || "—"),
+    );
+    row.append(
+      league,
+      opp,
+      el("b", "hist-score", match.score || "—"),
+      el("span", "hist-time", formatLength(match.duration) || "—"),
+      el("span", match.result === "win" ? "win" : "loss", match.result === "win" ? "Победа" : "Поражение"),
+      el("span", "hist-date", formatUnix(match.start)),
+    );
+    row.addEventListener("click", () => openReplay(match, team.name));
+    list.append(row);
   }
-  table.append(thead, tbody);
-  const wrap = el("div", "table-wrap");
-  wrap.append(table);
-  matches.append(wrap);
+  matches.append(list);
   const stack = el("div", "stack");
   stack.append(roster, formCard, matches);
   for (const node of [head, banner, tiles, stack]) node.classList.add("rise-in");
@@ -1187,6 +1220,10 @@ function renderValvePlayer(root, page) {
     const img = document.createElement("img");
     img.alt = "";
     img.src = page.avatar;
+    img.addEventListener("error", () => {
+      photo.textContent = (page.name || "?").slice(0, 1);
+      img.remove();
+    });
     photo.append(img);
   } else {
     photo.textContent = (page.name || "?").slice(0, 1);
@@ -1198,14 +1235,15 @@ function renderValvePlayer(root, page) {
   const tiles = el("div", "stats-tiles");
   tiles.style.marginTop = "12px";
   const place = page.leaderboard ? `#${page.leaderboard}` : page.rank ? `команда #${page.rank}` : "—";
-  for (const [label, value] of [
-    ["Винрейт", `${page.winrate}%`],
-    ["Рейтинг", place],
-    ["KDA", page.kda],
-    ["GPM", String(page.gpm || "—")],
+  for (const [label, value, note] of [
+    ["Винрейт", `${page.winrate}%`, "за 15 карт"],
+    ["Рейтинг", place, ""],
+    ["KDA", page.kda, ""],
+    ["GPM", String(page.gpm || "—"), ""],
   ]) {
     const tile = el("div", "tile");
     tile.append(el("span", null, label), el("strong", null, value));
+    if (note) tile.append(el("em", null, note));
     tiles.append(tile);
   }
   const formCard = el("article", "card");
