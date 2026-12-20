@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import copy
 import gzip
 import hashlib
 import json
@@ -147,7 +148,7 @@ def normalize(match: dict) -> dict:
         "tournament": title,
         "stage": stage,
         "league": (league.get("name") or "").strip(),
-        "league_logo": league.get("image_url") or league_logo((league.get("name") or "").strip()),
+        "league_logo": league.get("image_url") or league_logo((league.get("name") or "").strip(), network=False),
         "serie_id": serie.get("id"),
         "tournament_id": tournament.get("id"),
         "map": map_number(match),
@@ -171,7 +172,7 @@ def panda_json(token: str, path: str, params: dict | None = None):
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+        with urllib.request.urlopen(request, timeout=8, context=SSL_CONTEXT) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         error.read()
@@ -192,7 +193,7 @@ def fetch_list(token: str, path: str, params: dict) -> list:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+        with urllib.request.urlopen(request, timeout=8, context=SSL_CONTEXT) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")
@@ -371,7 +372,7 @@ def steam_get(path: str, params: dict) -> dict:
         f"https://api.steampowered.com{path}?{query}",
         headers={"Accept": "application/json", "User-Agent": "dotaprobezos/0.1"},
     )
-    with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+    with urllib.request.urlopen(request, timeout=6, context=SSL_CONTEXT) as response:
         payload_json = json.loads(response.read().decode("utf-8"))
     if not isinstance(payload_json, dict):
         raise RuntimeError("Steam вернул не объект")
@@ -506,36 +507,36 @@ def find_live_game(match: dict, games: list[dict]) -> dict | None:
     return None
 
 
-def forced_logo(name: str, tag: str = "") -> str:
+def forced_logo(name: str, tag: str = "", network: bool = True) -> str:
     key = norm_name(name) or norm_name(tag)
     if key in {"lgd", "lgdgaming"}:
-        return public_image(file_url("File:LGD Gaming allmode.png"))
+        return public_image(file_url("File:LGD Gaming allmode.png", network=network))
     if key in {"поверренджерс", "powerrangers"}:
-        return public_image(file_url("File:Power Rangers allmode.png"))
+        return public_image(file_url("File:Power Rangers allmode.png", network=network))
     return ""
 
 
-def spare_logo(name: str) -> str:
+def spare_logo(name: str, network: bool = True) -> str:
     clean = re.sub(r"\s+", " ", name or "").strip()
     if len(clean) < 3 or clean.upper() == "TBD":
         return ""
-    return public_image(file_url(f"File:{clean} allmode.png"))
+    return public_image(file_url(f"File:{clean} allmode.png", network=network))
 
 
-def ensure_logo(row: dict) -> None:
-    forced = forced_logo(row.get("name") or "", row.get("tag") or row.get("acronym") or "")
+def ensure_logo(row: dict, network: bool = True) -> None:
+    forced = forced_logo(row.get("name") or "", row.get("tag") or row.get("acronym") or "", network=network)
     if forced:
         row["logo"] = forced
         return
     if row.get("logo") or row.get("logo_dark") or row.get("logo_light"):
         return
-    found = spare_logo(row.get("name") or "")
+    found = spare_logo(row.get("name") or "", network=network)
     if found:
         row["logo"] = found
 
 
-def fill_logo(team: dict) -> None:
-    ensure_logo(team)
+def fill_logo(team: dict, network: bool = True) -> None:
+    ensure_logo(team, network=network)
     if team.get("logo") or team.get("logo_dark") or team.get("logo_light"):
         return
     club = catalog_team(team.get("name") or "") or catalog_team(team.get("acronym") or "")
@@ -661,7 +662,7 @@ def attach_live(matches: list[dict]) -> None:
     for match in matches:
         for team in match.get("teams") or []:
             if isinstance(team, dict):
-                fill_logo(team)
+                fill_logo(team, network=False)
         game = find_live_game(match, games) if games else None
         board = board_view(game, heroes) if game else None
         if board is None:
@@ -799,17 +800,35 @@ def stamp_tiers(matches: list[dict]) -> None:
         match["tier"] = tier_for_title(match.get("tournament") or "")
 
 
+_tier_index = {"at": 0.0, "rows": []}
+
+
+def tier_index() -> list[tuple[int, str, int]]:
+    book = league_book()
+    stamp = float(book.get("at") or 0)
+    if _tier_index["rows"] and _tier_index["at"] == stamp:
+        return _tier_index["rows"]
+    rows = []
+    for league_id, name in (book.get("names") or {}).items():
+        key = norm_name(name)
+        if len(key) >= 10:
+            rows.append((len(key), key, league_id))
+    rows.sort(reverse=True)
+    _tier_index.update(at=stamp, rows=rows)
+    return rows
+
+
 def league_ids_for(title: str) -> list[int]:
     target = norm_name(title)
     if len(target) < 6:
         return []
     found = []
-    for league_id, name in league_book()["names"].items():
-        key = norm_name(name)
-        if len(key) >= 10 and key in target:
-            found.append((len(key), league_id))
-    found.sort(reverse=True)
-    return [league_id for _, league_id in found[:3]]
+    for _, key, league_id in tier_index():
+        if key in target:
+            found.append(league_id)
+            if len(found) == 3:
+                break
+    return found
 
 
 def league_history(token: str, league_id: int) -> list[dict]:
@@ -1411,7 +1430,7 @@ def liquipedia_get(params: dict):
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+        with urllib.request.urlopen(request, timeout=6, context=SSL_CONTEXT) as response:
             raw = response.read()
             if response.headers.get("Content-Encoding") == "gzip":
                 raw = gzip.decompress(raw)
@@ -1420,11 +1439,13 @@ def liquipedia_get(params: dict):
         return {}
 
 
-def file_url(title: str) -> str:
+def file_url(title: str, network: bool = True) -> str:
     if not title:
         return ""
     if title in _file_urls:
         return _file_urls[title]
+    if not network:
+        return ""
     body = liquipedia_get(
         {"action": "query", "format": "json", "prop": "imageinfo", "iiprop": "url", "titles": title}
     )
@@ -1435,6 +1456,7 @@ def file_url(title: str) -> str:
         if info and isinstance(info[0], dict):
             url = info[0].get("url") or ""
     _file_urls[title] = url
+    disk_store("file-urls.json", {"urls": _file_urls})
     return url
 
 
@@ -1627,7 +1649,7 @@ def portrait_url(name: str) -> str:
     return public_image(url)
 
 
-def league_logo(name: str) -> str:
+def league_logo(name: str, network: bool = True) -> str:
     key = norm_name(name)
     if not key:
         return ""
@@ -1638,17 +1660,21 @@ def league_logo(name: str) -> str:
             filename = candidate
             break
     if filename:
-        url = file_url(filename)
+        url = file_url(filename, network=network)
         if url:
             _league_logos[key] = url
             store_media("league-logos.json", key, url)
             return public_image(url)
+        if not network:
+            return public_image(_league_logos.get(key) or "")
     if key in _league_logos:
         return public_image(_league_logos[key])
     stored = cached_media("league-logos.json", key)
     if stored is not None:
         _league_logos[key] = stored
         return public_image(stored)
+    if not network:
+        return ""
     _league_logos[key] = ""
     store_media("league-logos.json", key, "")
     return ""
@@ -1952,22 +1978,13 @@ def find_match(match_id: str) -> dict | None:
     return None
 
 
-def payload() -> tuple[int, dict]:
-    now = time.time()
-    if _cache["matches"] is not None and now - _cache["at"] < CACHE_TTL:
-        matches = _cache["matches"]
-        live = []
-        if _cache["source"] != "error":
-            stamp_tiers(matches)
-            attach_live(matches)
-            live = live_duplicates(matches)
-        return 200, {
-            "source": _cache["source"],
-            "error": _cache["error"],
-            "matches": matches,
-            "live": live,
-        }
+_ready_payload = {"at": 0.0, "status": 200, "body": None}
+_payload_lock = threading.Lock()
+_payload_building = False
 
+
+def build_payload() -> tuple[int, dict]:
+    now = time.time()
     token = os.environ.get("PANDASCORE_TOKEN", "").strip()
     if not token:
         matches = demo_matches(datetime.now(MOSCOW))
@@ -1986,13 +2003,87 @@ def payload() -> tuple[int, dict]:
             error = str(error_info)
             status = 502
 
-    _cache.update(at=now, matches=matches, source=source, error=error)
     live = []
     if status == 200:
         stamp_tiers(matches)
-        attach_live(matches)
-        live = live_duplicates(matches)
+        attached = copy.deepcopy(matches)
+        finished = threading.Event()
+
+        def enrich() -> None:
+            try:
+                attach_live(attached)
+                for match in attached:
+                    if not match.get("league_logo"):
+                        match["league_logo"] = league_logo(match.get("league") or match.get("tournament") or "")
+                    for team in match.get("teams") or []:
+                        if isinstance(team, dict):
+                            fill_logo(team)
+                live_rows = live_duplicates(attached)
+                _cache.update(at=time.time(), matches=attached, source=source, error=error)
+                _ready_payload.update(
+                    at=time.time(),
+                    status=status,
+                    body={"source": source, "error": error, "matches": attached, "live": live_rows},
+                )
+            finally:
+                finished.set()
+
+        worker = threading.Thread(target=enrich, daemon=True)
+        worker.start()
+        if finished.wait(4):
+            body = _ready_payload["body"]
+            if isinstance(body, dict):
+                return status, body
+        _cache.update(at=now, matches=matches, source=source, error=error)
+        return status, {"source": source, "error": error, "matches": matches, "live": live}
+
+    _cache.update(at=now, matches=matches, source=source, error=error)
     return status, {"source": source, "error": error, "matches": matches, "live": live}
+
+
+def refresh_payload() -> None:
+    global _payload_building
+    with _payload_lock:
+        if _payload_building:
+            return
+        _payload_building = True
+    try:
+        status, body = build_payload()
+        if body.get("matches") or _ready_payload["body"] is None:
+            _ready_payload.update(at=time.time(), status=status, body=body)
+        threading.Thread(target=fill_missing_logos, daemon=True).start()
+    finally:
+        with _payload_lock:
+            _payload_building = False
+
+
+def fill_missing_logos() -> None:
+    matches = (_ready_payload.get("body") or {}).get("matches") or _cache.get("matches") or []
+    for match in matches:
+        if not isinstance(match, dict):
+            continue
+        if not match.get("league_logo"):
+            match["league_logo"] = league_logo(match.get("league") or match.get("tournament") or "")
+        for team in match.get("teams") or []:
+            if isinstance(team, dict):
+                fill_logo(team)
+
+
+def payload() -> tuple[int, dict]:
+    body = _ready_payload["body"]
+    age = time.time() - float(_ready_payload["at"] or 0)
+    if isinstance(body, dict) and age < 20:
+        return int(_ready_payload["status"]), body
+    if isinstance(body, dict):
+        threading.Thread(target=refresh_payload, daemon=True).start()
+        return int(_ready_payload["status"]), body
+    worker = threading.Thread(target=refresh_payload, daemon=True)
+    worker.start()
+    worker.join(10)
+    body = _ready_payload["body"]
+    if isinstance(body, dict):
+        return int(_ready_payload["status"]), body
+    return 200, {"source": "loading", "error": "Расписание ещё загружается", "matches": [], "live": []}
 
 
 _hero_stats = {"at": 0.0, "rows": []}
@@ -2470,7 +2561,7 @@ class Handler(BaseHTTPRequestHandler):
         data = file_path.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", kind)
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "public, max-age=3600" if file_path.suffix in {".css", ".js"} else "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -2501,6 +2592,9 @@ def disk_store(name: str, body: dict) -> None:
 
 def hydrate_caches() -> None:
     now = time.time()
+    saved_files = disk_load("file-urls.json")
+    if saved_files and isinstance(saved_files.get("urls"), dict):
+        _file_urls.update({str(key): str(value) for key, value in saved_files["urls"].items() if value})
     saved_teams = disk_load("teams.json")
     if saved_teams and saved_teams.get("rows") and now - float(saved_teams.get("at") or 0) < 6 * 3600:
         _rank_teams.update(at=float(saved_teams.get("at") or 0), rows=saved_teams["rows"])
@@ -2574,6 +2668,7 @@ def warm_shared() -> None:
             hero_names(token)
         item_slugs()
         league_book()
+        refresh_payload()
         remember_disk()
     except Exception:
         return

@@ -160,6 +160,35 @@ function preferredLogo(team) {
 }
 
 const inkCache = new Map();
+const inkQueue = [];
+let inkActive = 0;
+
+function rememberInk(src, dark) {
+  inkCache.set(src, dark);
+  try {
+    sessionStorage.setItem(`ink:${src}`, dark ? "1" : "0");
+  } catch (error) {
+    /* private mode */
+  }
+}
+
+function pumpInk() {
+  while (inkActive < 2 && inkQueue.length) {
+    const job = inkQueue.shift();
+    inkActive += 1;
+    fetch(`/api/ink?u=${encodeURIComponent(job.src)}`)
+      .then((response) => (response.ok ? response.json() : { dark: false }))
+      .then((body) => {
+        rememberInk(job.src, !!body.dark);
+        if (body.dark) job.img.classList.add("ink-light");
+      })
+      .catch(() => rememberInk(job.src, false))
+      .finally(() => {
+        inkActive -= 1;
+        pumpInk();
+      });
+  }
+}
 
 function watchInk(img) {
   const src = img.getAttribute("src") || "";
@@ -168,13 +197,18 @@ function watchInk(img) {
     if (inkCache.get(src)) img.classList.add("ink-light");
     return;
   }
-  fetch(`/api/ink?u=${encodeURIComponent(src)}`)
-    .then((response) => (response.ok ? response.json() : { dark: false }))
-    .then((body) => {
-      inkCache.set(src, !!body.dark);
-      if (body.dark) img.classList.add("ink-light");
-    })
-    .catch(() => inkCache.set(src, false));
+  try {
+    const saved = sessionStorage.getItem(`ink:${src}`);
+    if (saved === "0" || saved === "1") {
+      rememberInk(src, saved === "1");
+      if (saved === "1") img.classList.add("ink-light");
+      return;
+    }
+  } catch (error) {
+    /* private mode */
+  }
+  inkQueue.push({ src, img });
+  pumpInk();
 }
 
 function crest(team, size) {
@@ -856,20 +890,34 @@ function findOpenMatch() {
   return allCards().find((match) => match.id === state.openId) || null;
 }
 
+let loadBusy = false;
+
 async function load({ quiet = false } = {}) {
+  if (loadBusy) return;
+  loadBusy = true;
   try {
-    const response = await fetch("/api/matches");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const response = await fetch("/api/matches", { signal: controller.signal });
+    clearTimeout(timer);
     const body = await response.json();
-    state.matches = body.matches || [];
-    state.live = body.live || [];
-    state.source = body.source || "error";
-    state.error = body.error || (response.ok ? null : "Не получилось получить расписание");
+    if (body.source === "loading" && state.matches.length) {
+      state.source = "loading";
+    } else {
+      state.matches = body.matches || [];
+      state.live = body.live || [];
+      state.source = body.source || "error";
+      state.error = body.error || (response.ok ? null : "Не получилось получить расписание");
+    }
+    if (body.source === "loading") setTimeout(() => load({ quiet: true }), 1500);
   } catch (error) {
     if (!quiet) {
       state.matches = [];
       state.live = [];
       state.error = "Сервер не ответил.";
     }
+  } finally {
+    loadBusy = false;
   }
   const matchOpen = sheetEl.classList.contains("active");
   paint();
@@ -1934,6 +1982,8 @@ function renderHeroes() {
           const img = document.createElement("img");
           img.alt = "";
           img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${hero.slug}.png`;
+          img.loading = "lazy";
+          img.decoding = "async";
           card.append(img);
         }
         card.append(el("b", null, hero.name), el("small", null, `${hero.winrate}% · ${hero.picks} пиков`));
