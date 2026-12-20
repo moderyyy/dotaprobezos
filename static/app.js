@@ -1103,7 +1103,9 @@ function renderValveTeam(root, page) {
       img.alt = match.league || "";
       img.title = match.league || "";
       img.src = match.league_logo;
+      img.addEventListener("load", () => watchInk(img));
       league.append(img);
+      if (img.complete && img.naturalWidth) watchInk(img);
     } else {
       league.title = match.league || "";
       league.append(crest({ name: match.league || "?", acronym: (match.league || "?").slice(0, 2) }, "xs"));

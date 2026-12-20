@@ -913,6 +913,10 @@ td {
   border-radius: 10px;
   font-size: 13px;
 }
+.mcard .crest {
+  min-width: 40px;
+  min-height: 40px;
+}
 .mcard .team {
   gap: 6px;
 }
@@ -996,6 +1000,8 @@ td {
 .hist-league .crest {
   width: 28px;
   height: 28px;
+  min-width: 28px;
+  min-height: 28px;
   font-size: 11px;
   border-radius: 8px;
 }
@@ -1425,6 +1431,8 @@ button.res {
 .crest {
   overflow: hidden;
   padding: 4px;
+  flex: 0 0 auto;
+  flex-shrink: 0;
 }
 .crest img {
   width: 100%;

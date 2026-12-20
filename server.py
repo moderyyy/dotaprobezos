@@ -510,6 +510,8 @@ def forced_logo(name: str, tag: str = "") -> str:
     key = norm_name(name) or norm_name(tag)
     if key in {"lgd", "lgdgaming"}:
         return public_image(file_url("File:LGD Gaming allmode.png"))
+    if key in {"поверренджерс", "powerrangers"}:
+        return public_image(file_url("File:Power Rangers allmode.png"))
     return ""
 
 
@@ -2197,6 +2199,7 @@ def png_is_dark(data: bytes) -> bool | None:
     luma = 0.0
     saturation = 0.0
     count = 0
+    opaque = 0
     for y in range(height):
         filter_type = raw[cursor]
         cursor += 1
@@ -2227,12 +2230,19 @@ def png_is_dark(data: bytes) -> bool | None:
             alpha = pixel[3] if channels == 4 else 255
             if alpha < 40:
                 continue
+            opaque += 1
             red, green, blue = pixel[0], pixel[1], pixel[2]
-            luma += 0.2126 * red + 0.7152 * green + 0.0722 * blue
-            saturation += max(red, green, blue) - min(red, green, blue)
+            pixel_luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+            pixel_sat = max(red, green, blue) - min(red, green, blue)
+            if pixel_luma < 22 and pixel_sat < 18:
+                continue
+            luma += pixel_luma
+            saturation += pixel_sat
             count += 1
-    if count < 8:
+    if opaque < 8:
         return None
+    if count < 8 or count * 12 < opaque:
+        return True
     return luma / count < 48 and saturation / count < 28
 
 
