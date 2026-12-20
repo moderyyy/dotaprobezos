@@ -50,6 +50,8 @@ const state = {
   ladderLimit: 100,
   listStamp: "",
   scrolledDay: "",
+  scheduleScroll: 0,
+  loaded: false,
   people: new Map(),
   peopleReady: false,
   cal: new Date(),
@@ -102,6 +104,43 @@ function toast(message) {
   window.toastTimer = setTimeout(() => node.classList.remove("show"), 2200);
 }
 
+function matchWord(count) {
+  const n10 = count % 10;
+  const n100 = count % 100;
+  if (n10 === 1 && n100 !== 11) return "матч";
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return "матча";
+  return "матчей";
+}
+
+function tourKey(name) {
+  return String(name || "")
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[^a-z0-9а-я]+/g, " ")
+    .replace(/\b20\d{2}\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function canonicalTour(name) {
+  const key = tourKey(name);
+  const titles = [...new Set(state.matches.map((match) => match.tournament).filter(Boolean))];
+  const exact = titles.find((title) => tourKey(title) === key);
+  if (exact) return exact;
+  const extended = titles.filter((title) => {
+    const other = tourKey(title);
+    return other.startsWith(`${key} `) || key.startsWith(`${other} `);
+  });
+  if (extended.length === 1) return extended[0];
+  return name || "Турнир";
+}
+
+function shortNameOnly(team) {
+  const name = String(team.name || "");
+  const letters = (team.acronym || name || "?").slice(0, 3);
+  return !preferredLogo(team) && name.length > 0 && name.length <= 3 && letters.toLowerCase() === name.toLowerCase();
+}
+
 function cardKind(match) {
   if (match.status === "running") return "live";
   if (match.status === "finished") return "done";
@@ -151,7 +190,7 @@ function scopeMatches() {
 
 function shownMatches() {
   let rows = scopeMatches();
-  if (state.tournament) rows = rows.filter((match) => match.tournament === state.tournament);
+  if (state.tournament) rows = rows.filter((match) => canonicalTour(match.tournament) === state.tournament);
   return rows.sort((a, b) => new Date(a.scheduled_at || 0) - new Date(b.scheduled_at || 0));
 }
 
@@ -217,6 +256,7 @@ function crest(team, size) {
   const letters = (team.acronym || team.name || "?").slice(0, 3);
   if (!src) {
     node.textContent = letters;
+    node.setAttribute("aria-hidden", "true");
     return node;
   }
   node.classList.add("has-logo");
@@ -258,24 +298,39 @@ function matchCard(match) {
   const kind = cardKind(match);
   const card = el("article", `mcard${kind === "live" ? " live" : ""}${kind === "done" ? " done" : ""}`);
   card.dataset.id = String(match.id);
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
   const [left, right] = match.teams;
   const score = centerMark(match);
+  const scoreText = score ? `${score[0]}:${score[1]}` : "счёт ещё не начался";
+  const statusText = kind === "live" ? "в эфире" : kind === "done" ? "завершён" : formatTime(match.scheduled_at);
+  card.setAttribute("aria-label", `${left.name} — ${right.name}, ${statusText}, ${scoreText}`);
   const scoreNode = el("div", score ? "m-score" : "m-score none");
   paintScore(scoreNode, score);
   const mid = el("div", "m-mid");
-  if (kind === "live") mid.append(el("b", "live-t", "LIVE"));
-  else mid.append(el("span", kind === "done" ? "ok-t" : "time-t", formatTime(match.scheduled_at)));
-  mid.append(scoreNode, el("span", "bo-label", `BO${match.bo}`));
+  if (kind === "live") mid.append(el("b", "live-t", "В эфире"));
+  else if (kind === "done") mid.append(el("span", "ok-t", "Завершён"));
+  else mid.append(el("span", "time-t", formatTime(match.scheduled_at)));
+  mid.append(scoreNode, el("span", "bo-label", `до ${match.bo}`));
   const leftTeam = el("div", "team");
-  leftTeam.append(crest(left, "sm"), el("b", null, left.name));
+  leftTeam.append(crest(left, "sm"));
+  if (!shortNameOnly(left)) leftTeam.append(el("b", null, left.name));
   const rightTeam = el("div", "team");
-  rightTeam.append(crest(right, "sm"), el("b", null, right.name));
-  const footBits = [match.tournament];
+  rightTeam.append(crest(right, "sm"));
+  if (!shortNameOnly(right)) rightTeam.append(el("b", null, right.name));
+  const footBits = [canonicalTour(match.tournament)];
   if (match.stage) footBits.push(match.stage);
   card.append(leftTeam, mid, rightTeam, el("div", "m-foot", footBits.filter(Boolean).join(" · ")));
-  card.addEventListener("click", () => {
+  const open = () => {
     const fresh = allCards().find((item) => item.id === match.id);
     openMatch(fresh || match);
+  };
+  card.addEventListener("click", open);
+  card.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open();
+    }
   });
   return card;
 }
@@ -329,16 +384,26 @@ function paintHero() {
   const sub = document.querySelector("#heroSub");
   const event = featuredEvent();
   const listTitle = document.querySelector("#schedule h2");
+  const dayRows = allCards().filter((match) => onDay(match, state.day));
+  const liveNow = allCards().filter((match) => match.status === "running").length;
+  if (state.liveOnly) {
+    title.textContent = "Сейчас в эфире";
+    sub.textContent = liveNow ? `${liveNow} ${matchWord(liveNow)}` : "Сейчас матчей в эфире нет";
+    if (listTitle) listTitle.hidden = true;
+    return;
+  }
   if (!event) {
     title.textContent = "Матчи Dota 2";
-    sub.textContent = "Ближайший турнир первого уровня появится здесь";
+    sub.textContent = state.loaded
+      ? `${dayRows.length} ${matchWord(dayRows.length)} · ${allCards().filter((match) => match.status === "running").length} в эфире`
+      : "Загружаю матчи…";
     if (listTitle) listTitle.hidden = true;
     return;
   }
   if (listTitle) listTitle.hidden = false;
   title.textContent = event.name;
   const when = eventSpan(event.matches);
-  sub.textContent = when ? `◷ ${when}` : "";
+  sub.textContent = when || `${dayRows.length} ${matchWord(dayRows.length)}`;
 }
 
 function paintDates() {
@@ -349,12 +414,14 @@ function paintDates() {
     date.setDate(start.getDate() + offset);
     const key = dayKey(date.toISOString());
     const label = offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : offset === -1 ? "Вчера" : weekFmt.format(date);
-    const button = el("button", key === state.day ? "active" : "");
+    const button = el("button", !state.liveOnly && key === state.day ? "active" : "");
     button.type = "button";
     button.dataset.day = key;
+    button.setAttribute("aria-pressed", !state.liveOnly && key === state.day ? "true" : "false");
     button.append(document.createTextNode(label), document.createElement("br"), document.createTextNode(chipDayFmt.format(date)));
     button.addEventListener("click", () => {
       state.day = key;
+      state.liveOnly = false;
       state.cal = new Date(date.getFullYear(), date.getMonth(), 1);
       paint();
     });
@@ -382,14 +449,19 @@ function paintCalendar() {
   for (let index = 0; index < cells; index += 1) {
     const date = new Date(year, month, 1 - offset + index);
     const key = dayKey(date.toISOString());
-    const node = el("span", [
+    const node = el("button", [
+      "day",
       date.getMonth() !== month ? "out" : "",
       key === todayKey() ? "today" : "",
       busy.has(key) ? "has" : "",
-      key === state.day ? "picked" : "",
+      !state.liveOnly && key === state.day ? "picked" : "",
     ].filter(Boolean).join(" "), String(date.getDate()));
+    node.type = "button";
+    const stamp = new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" }).format(date);
+    node.setAttribute("aria-label", `${stamp}${busy.has(key) ? ", есть матчи" : ""}${key === state.day ? ", выбрано" : ""}`);
     node.addEventListener("click", () => {
       state.day = key;
+      state.liveOnly = false;
       paint();
     });
     calEl.append(node);
@@ -406,9 +478,10 @@ function paintResults() {
     const [left, right] = match.teams;
     const box = el("button", "res");
     box.type = "button";
+    box.setAttribute("aria-label", `${left.name} ${left.score ?? 0} : ${right.score ?? 0} ${right.name}`);
     const row = el("div");
     row.append(crest(left, "xs"), document.createTextNode(`${left.score ?? 0} : ${right.score ?? 0}`), crest(right, "xs"));
-    box.append(row, el("small", null, `BO${match.bo}`));
+    box.append(row, el("small", null, `${left.name} — ${right.name}`));
     box.addEventListener("click", () => openMatch(match));
     resGrid.append(box);
   }
@@ -421,11 +494,20 @@ function paintList() {
   state.listStamp = stamp;
   listEl.replaceChildren();
   emptyEl.classList.toggle("show", !matches.length);
-  if (state.error && !matches.length) emptyEl.textContent = state.error;
-  else if (!matches.length) emptyEl.textContent = state.liveOnly ? "Сейчас лайв-матчей нет" : "В этот день матчей нет";
+  if (!state.loaded && !matches.length) emptyEl.textContent = "Загружаю матчи…";
+  else if (state.error && !matches.length) emptyEl.textContent = state.error;
+  else if (!matches.length) emptyEl.textContent = state.liveOnly ? "Сейчас матчей в эфире нет" : "В этот день матчей нет";
+  const liveRows = state.liveOnly || state.tournament
+    ? []
+    : allCards().filter((match) => match.status === "running");
+  const rest = state.liveOnly ? matches : matches.filter((match) => match.status !== "running");
+  if (liveRows.length) {
+    listEl.append(el("div", "tour-head", "Сейчас"));
+    for (const match of liveRows) listEl.append(matchCard(match));
+  }
   const groups = new Map();
-  for (const match of matches) {
-    const title = match.tournament || "Турнир";
+  for (const match of rest) {
+    const title = canonicalTour(match.tournament);
     if (!groups.has(title)) groups.set(title, []);
     groups.get(title).push(match);
   }
@@ -437,29 +519,34 @@ function paintList() {
 
 function paintFilters() {
   const box = document.querySelector("#filterScroll");
-  const names = [...new Set(scopeMatches().map((match) => match.tournament).filter(Boolean))];
+  const names = [...new Set(scopeMatches().map((match) => canonicalTour(match.tournament)).filter(Boolean))];
   if (state.tournament && !names.includes(state.tournament)) state.tournament = "";
   box.replaceChildren();
   const all = el("button", `chip-filter${!state.liveOnly && !state.tournament ? " active" : ""}`, "Все");
   all.type = "button";
+  all.setAttribute("aria-pressed", !state.liveOnly && !state.tournament ? "true" : "false");
   all.addEventListener("click", () => {
     state.liveOnly = false;
     state.tournament = "";
     paint();
   });
-  const live = el("button", `chip-filter live${state.liveOnly ? " active" : ""}`, "LIVE");
+  const liveCount = allCards().filter((match) => match.status === "running").length;
+  const live = el("button", `chip-filter live${state.liveOnly ? " active" : ""}`, liveCount ? `LIVE · ${liveCount}` : "LIVE");
   live.type = "button";
+  live.setAttribute("aria-pressed", state.liveOnly ? "true" : "false");
   live.addEventListener("click", () => {
     state.liveOnly = !state.liveOnly;
+    state.tournament = "";
     paint();
   });
   box.append(all, live);
   for (const name of names) {
-    const label = name.length > 26 ? `${name.slice(0, 24)}…` : name;
-    const button = el("button", `chip-filter${state.tournament === name ? " active" : ""}`, label);
+    const button = el("button", `chip-filter${state.tournament === name ? " active" : ""}`, name);
     button.type = "button";
     button.title = name;
+    button.setAttribute("aria-pressed", state.tournament === name ? "true" : "false");
     button.addEventListener("click", () => {
+      state.liveOnly = false;
       state.tournament = state.tournament === name ? "" : name;
       paint();
     });
@@ -477,6 +564,8 @@ function paint() {
 }
 
 function showPage(id) {
+  if (state.page === "schedule" && id === "match") state.scheduleScroll = window.scrollY;
+  const restore = id === "schedule" && state.page === "match" ? state.scheduleScroll : 0;
   state.page = id;
   if (id !== "match") state.openId = null;
   for (const page of document.querySelectorAll(".page")) {
@@ -490,7 +579,10 @@ function showPage(id) {
   document.body.style.overflow = "";
   if (id === "schedule" && !state.teamKey && !state.playerKey) tg?.BackButton?.hide?.();
   else tg?.BackButton?.show?.();
-  window.scrollTo(0, 0);
+  if (restore) {
+    state.scheduleScroll = 0;
+    requestAnimationFrame(() => window.scrollTo(0, restore));
+  } else window.scrollTo(0, 0);
 }
 
 function showSchedule() {
@@ -913,11 +1005,13 @@ async function load({ quiet = false } = {}) {
       state.error = body.error || (response.ok ? null : "Не получилось получить расписание");
     }
     if (body.source === "loading") setTimeout(() => load({ quiet: true }), 1500);
+    else state.loaded = true;
   } catch (error) {
     if (!quiet) {
       state.matches = [];
       state.live = [];
       state.error = "Сервер не ответил.";
+      state.loaded = true;
     }
   } finally {
     loadBusy = false;
@@ -1610,6 +1704,7 @@ document.querySelector("#calNext").addEventListener("click", () => {
 });
 document.querySelector("#jumpToday").addEventListener("click", () => {
   state.day = todayKey();
+  state.liveOnly = false;
   state.cal = new Date();
   state.scrolledDay = "";
   paint();
@@ -2174,4 +2269,6 @@ tg?.BackButton?.onClick?.(goBack);
 setInterval(() => {
   if (!document.hidden) load({ quiet: true });
 }, 15000);
+emptyEl.classList.add("show");
+emptyEl.textContent = "Загружаю матчи…";
 load();
