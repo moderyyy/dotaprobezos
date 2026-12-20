@@ -923,10 +923,20 @@ function goldAdvantageChart(game) {
   const end = Math.max(start + 60, samples[samples.length - 1].t);
   const x = (sample) => 12 + ((sample.t - start) / (end - start)) * 456;
   const y = (value) => 62 - (value / scale) * 50;
+  for (const fraction of [-0.5, 0.5]) {
+    const grid = document.createElementNS(svg.namespaceURI, "line");
+    grid.setAttribute("x1", "12"); grid.setAttribute("x2", "468");
+    grid.setAttribute("y1", String(y(scale * fraction))); grid.setAttribute("y2", String(y(scale * fraction)));
+    grid.setAttribute("class", "gold-grid"); svg.append(grid);
+  }
   const zero = document.createElementNS(svg.namespaceURI, "line");
   zero.setAttribute("x1", "12"); zero.setAttribute("x2", "468"); zero.setAttribute("y1", "62"); zero.setAttribute("y2", "62");
   zero.setAttribute("class", "gold-zero"); svg.append(zero);
   if (samples.length > 1) {
+    const area = document.createElementNS(svg.namespaceURI, "polygon");
+    area.setAttribute("points", `12,62 ${samples.map((sample) => `${x(sample)},${y(sample.v)}`).join(" ")} ${x(samples[samples.length - 1])},62`);
+    area.setAttribute("class", current >= 0 ? "gold-area radiant-area" : "gold-area dire-area");
+    svg.append(area);
     const line = document.createElementNS(svg.namespaceURI, "polyline");
     line.setAttribute("points", samples.map((sample) => `${x(sample)},${y(sample.v)}`).join(" "));
     line.setAttribute("class", current >= 0 ? "gold-line radiant-line" : "gold-line dire-line");
@@ -948,45 +958,73 @@ function structureMarker(label, alive) {
   return el("span", `structure-marker${alive === false ? " is-destroyed" : alive == null ? " is-unknown" : ""}`, label);
 }
 
+function sideNetWorth(side) {
+  const players = side?.players || [];
+  const values = players.map((player) => Number(player.net_worth)).filter(Number.isFinite);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+}
+
+function netWorthLead(game) {
+  const live = game.live;
+  if (!live) return null;
+  const radiant = sideNetWorth(live.radiant);
+  const dire = sideNetWorth(live.dire);
+  if (radiant == null || dire == null) return null;
+  return { value: radiant - dire, radiant: live.radiant?.name || "Свет", dire: live.dire?.name || "Тьма" };
+}
+
+function netWorthOverview(game) {
+  const lead = netWorthLead(game);
+  if (!lead) return null;
+  const sideName = lead.value > 0 ? lead.radiant : lead.value < 0 ? lead.dire : "Равенство";
+  const panel = el("section", "networth-lead");
+  panel.append(el("span", "networth-caption", "Перевес по нетворсу"));
+  panel.append(el("strong", `networth-value ${lead.value > 0 ? "radiant-lead" : lead.value < 0 ? "dire-lead" : ""}`, `${sideName} ${lead.value > 0 ? "+" : lead.value < 0 ? "−" : ""}${gold(Math.abs(lead.value))}`));
+  const total = sideNetWorth(game.live.radiant) + sideNetWorth(game.live.dire);
+  const bar = el("div", "networth-bar");
+  const radiantBar = el("span", "radiant-fill");
+  radiantBar.style.width = `${Math.max(4, Math.min(96, sideNetWorth(game.live.radiant) / total * 100))}%`;
+  bar.append(radiantBar, el("span", "dire-fill"));
+  panel.append(bar);
+  return panel;
+}
+
 function buildingOverview(game) {
   const live = game.live;
   if (!live || ![live.radiant, live.dire].some((side) => Number.isInteger(side?.tower_state))) return null;
   const board = el("section", "building-board");
-  board.append(el("div", "building-title", "Башни и трон"));
-  const lanes = [
-    ["Верх", [10, 9, 8], [5, 4]],
-    ["Центр", [7, 6, 5], [3, 2]],
-    ["Низ", [4, 3, 2], [1, 0]],
-  ];
+  board.append(el("div", "building-title", "Состояние строений"));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "dota-map"); svg.setAttribute("viewBox", "0 0 360 220");
+  svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Схема состояния башен и бараков обеих команд");
+  const addPath = (d, cls) => { const path = document.createElementNS(svg.namespaceURI, "path"); path.setAttribute("d", d); path.setAttribute("class", cls); svg.append(path); };
+  addPath("M24 194 L336 26", "map-lane map-main");
+  addPath("M20 30 L340 190", "map-lane");
+  addPath("M28 208 L34 110 L84 28", "map-lane");
+  addPath("M332 12 L326 110 L276 192", "map-lane");
+  addPath("M24 194 L336 26 M20 30 L340 190", "map-river");
+  const addNode = (x, y, label, sideKey, state) => {
+    const group = document.createElementNS(svg.namespaceURI, "g");
+    group.setAttribute("class", `map-building ${sideKey}${state === false ? " destroyed" : state == null ? " unknown" : ""}`);
+    const circle = document.createElementNS(svg.namespaceURI, "circle"); circle.setAttribute("cx", x); circle.setAttribute("cy", y); circle.setAttribute("r", label === "◆" ? "9" : "7");
+    const text = document.createElementNS(svg.namespaceURI, "text"); text.setAttribute("x", x); text.setAttribute("y", Number(y) + 3); text.textContent = label;
+    group.append(circle, text); svg.append(group);
+  };
   for (const [key, side] of [["radiant", live.radiant], ["dire", live.dire]]) {
-    const team = el("div", `building-team ${key}`);
-    const head = el("div", "building-team-head");
-    head.append(el("b", null, side.name || (key === "radiant" ? "Свет" : "Тьма")));
     const throneAlive = game.status === "running" ? true : game.winner ? side.name === game.winner : null;
-    const throne = el("span", `throne-status${throneAlive === false ? " is-destroyed" : throneAlive == null ? " is-unknown" : ""}`);
-    throne.append(el("i", null, "◆"), el("span", null, throneAlive === false ? "Трон разрушен" : throneAlive == null ? "Трон —" : "Трон цел"));
-    head.append(throne);
-    team.append(head);
-    for (const [name, towerBits, barrackBits] of lanes) {
-      const row = el("div", "building-lane");
-      row.append(el("span", "building-lane-name", name));
-      const towerGroup = el("span", "building-icons");
-      towerBits.forEach((bit, index) => towerGroup.append(structureMarker(`T${index + 1}`, Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null)));
-      row.append(towerGroup);
-      if (Number.isInteger(side.barracks_state)) {
-        const barracksGroup = el("span", "building-barracks", "Бараки");
-        for (const bit of barrackBits) barracksGroup.append(structureMarker(bit % 2 ? "Б" : "Д", Boolean(side.barracks_state & (1 << bit))));
-        row.append(barracksGroup);
-      }
-      team.append(row);
-    }
-    const base = el("div", "building-base");
-    const t4 = el("span", "building-icons");
-    for (const bit of [1, 0]) t4.append(structureMarker("T4", Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null));
-    base.append(el("span", "building-lane-name", "База"), t4);
-    team.append(base);
-    board.append(team);
+    const radiant = key === "radiant";
+    const p = radiant ? [[68,166],[115,143],[164,120],[82,90],[107,58],[139,34],[49,179],[60,169],["t",20,197]] : [[292,54],[245,77],[196,100],[278,130],[253,162],[221,186],[311,41],[300,51],["t",340,23]];
+    const slots = [10,9,8,7,6,5,1,0];
+    const towerPositions = p.slice(0, 6).concat(p.slice(6, 8));
+    slots.forEach((bit, i) => addNode(towerPositions[i][0], towerPositions[i][1], "▰", key, Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null));
+    const barrackBits = radiant ? [[5,89,183],[4,98,174],[3,124,154],[2,133,145],[1,158,126],[0,167,117]] : [[5,271,127],[4,262,136],[3,236,156],[2,227,165],[1,202,184],[0,193,193]];
+    for (const [bit,x,y] of barrackBits) addNode(x,y,"▪",key,Number.isInteger(side.barracks_state) ? Boolean(side.barracks_state & (1 << bit)) : null);
+    addNode(p[8][1],p[8][2],"◆",key,throneAlive);
   }
+  board.append(svg);
+  const legend = el("div", "map-legend");
+  legend.append(el("span", null, "Башни"), el("span", null, "Бараки"), el("span", "destroyed-key", "Разрушено"));
+  board.append(legend);
   return board;
 }
 
@@ -1002,6 +1040,8 @@ function fillMapBody(body, game) {
   if (game.live) {
     const buildings = buildingOverview(game);
     if (buildings) body.append(buildings);
+    const networth = netWorthOverview(game);
+    if (networth) body.append(networth);
     body.append(liveBoard(game.live, game.winner));
     const chart = goldAdvantageChart(game);
     if (chart) body.append(chart);

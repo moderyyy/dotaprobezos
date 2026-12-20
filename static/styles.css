@@ -2522,9 +2522,12 @@ button.rank-row {
 }
 .building-board {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 6px;
   margin: 0 0 12px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
 }
 .building-title {
   grid-column: 1 / -1;
@@ -2534,13 +2537,21 @@ button.rank-row {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.building-team {
-  min-width: 0;
-  padding: 9px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
-}
+.dota-map { display: block; width: min(100%, 520px); height: auto; margin: auto; border-radius: 8px; background: #171d25; }
+.map-lane { fill: none; stroke: #303b48; stroke-width: 12; stroke-linecap: round; }
+.map-lane.map-main { stroke-width: 16; }
+.map-river { fill: none; stroke: #202c3b; stroke-width: 6; stroke-linecap: round; }
+.map-building circle { fill: #18bd56; stroke: #0c8b3c; stroke-width: 2; }
+.map-building text { fill: #07130b; font-size: 7px; font-weight: 900; text-anchor: middle; font-family: system-ui, sans-serif; }
+.map-building.dire circle { fill: #ed3150; stroke: #ba1834; }
+.map-building.dire text { fill: #23070d; }
+.map-building.destroyed circle { fill: #444a52; stroke: #343a42; opacity: .7; }
+.map-building.destroyed text { fill: #15191e; }
+.map-building.unknown circle { fill: #76808c; stroke: #545d68; opacity: .75; }
+.map-legend { display: flex; justify-content: center; gap: 12px; color: var(--muted); font-size: 9px; }
+.map-legend span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--green); }
+.map-legend span:nth-child(2)::before { background: var(--blue); }
+.map-legend .destroyed-key::before { background: #777e88; }
 .building-team-head,
 .building-lane,
 .building-base {
@@ -2614,9 +2625,7 @@ button.rank-row {
 .throne-status.is-destroyed { color: var(--loss); }
 .throne-status.is-unknown { color: var(--quiet); }
 @media (max-width: 620px) {
-  .building-board {
-    grid-template-columns: 1fr;
-  }
+  .building-board { padding: 7px; }
 }
 .gold-chart {
   margin: 12px 0 14px;
@@ -2651,6 +2660,10 @@ button.rank-row {
   stroke-width: 1;
   stroke-dasharray: 4 4;
 }
+.gold-grid { stroke: var(--line); stroke-width: 1; opacity: .5; }
+.gold-area { stroke: none; opacity: .13; }
+.gold-area.radiant-area { fill: var(--green); }
+.gold-area.dire-area { fill: var(--blue); }
 .gold-line {
   fill: none;
   stroke-width: 2.5;
@@ -2674,6 +2687,14 @@ button.rank-row {
   color: var(--muted);
   font-size: 10px;
 }
+.networth-lead { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 5px 10px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.networth-caption { color: var(--muted); font-size: 11px; }
+.networth-value { font-size: 11px; font-variant-numeric: tabular-nums; }
+.networth-value.radiant-lead { color: var(--green); }
+.networth-value.dire-lead { color: var(--blue); }
+.networth-bar { display: flex; grid-column: 1 / -1; height: 4px; overflow: hidden; border-radius: 4px; background: var(--blue); }
+.networth-bar .radiant-fill { height: 100%; background: var(--green); }
+.networth-bar .dire-fill { flex: 1; }
 .hist {
   display: grid;
   gap: 6px;
