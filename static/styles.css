@@ -2652,18 +2652,20 @@ button.rank-row {
 .gold-chart svg {
   display: block;
   width: 100%;
-  height: 112px;
+  height: 176px;
   overflow: visible;
 }
+.gold-axis-label, .gold-time-label { fill: var(--muted); font: 10px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.gold-time-label { font-size: 9px; }
 .gold-zero {
   stroke: var(--line-strong);
   stroke-width: 1;
   stroke-dasharray: 4 4;
 }
 .gold-grid { stroke: var(--line); stroke-width: 1; opacity: .5; }
-.gold-area { stroke: none; opacity: .13; }
+.gold-area { stroke: none; opacity: .2; }
 .gold-area.radiant-area { fill: var(--green); }
-.gold-area.dire-area { fill: var(--blue); }
+.gold-area.dire-area { fill: var(--loss); }
 .gold-line {
   fill: none;
   stroke-width: 2.5;
@@ -2671,16 +2673,9 @@ button.rank-row {
   stroke-linejoin: round;
 }
 .gold-line.radiant-line { stroke: var(--green); }
-.gold-line.dire-line { stroke: var(--blue); }
+.gold-line.dire-line { stroke: var(--loss); }
 .gold-point.radiant-point { fill: var(--green); }
-.gold-point.dire-point { fill: var(--blue); }
-.gold-chart-axis {
-  display: flex;
-  justify-content: space-between;
-  color: var(--quiet);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
+.gold-point.dire-point { fill: var(--loss); }
 .gold-chart-note {
   display: block;
   margin-top: 6px;

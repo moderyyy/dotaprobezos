@@ -914,42 +914,64 @@ function goldAdvantageChart(game) {
   }
   chart.append(heading);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 480 132");
+  svg.setAttribute("viewBox", "0 0 500 226");
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", "График преимущества по золоту: преимущество Света выше нуля, Тьмы ниже нуля");
   const values = samples.map((sample) => sample.v);
-  const scale = Math.max(1000, ...values.map((value) => Math.abs(value) * 1.12));
-  const start = samples[0].t;
-  const end = Math.max(start + 60, samples[samples.length - 1].t);
-  const x = (sample) => 12 + ((sample.t - start) / (end - start)) * 456;
-  const y = (value) => 62 - (value / scale) * 50;
-  for (const fraction of [-0.5, 0.5]) {
-    const grid = document.createElementNS(svg.namespaceURI, "line");
-    grid.setAttribute("x1", "12"); grid.setAttribute("x2", "468");
-    grid.setAttribute("y1", String(y(scale * fraction))); grid.setAttribute("y2", String(y(scale * fraction)));
-    grid.setAttribute("class", "gold-grid"); svg.append(grid);
+  const scale = Math.max(4000, Math.ceil(Math.max(...values.map((value) => Math.abs(value))) / 4000) * 4000);
+  const start = 0;
+  const end = Math.max(60, Number(live?.duration) || samples[samples.length - 1].t);
+  const left = 48; const right = 494; const zeroY = 98;
+  const x = (sample) => left + ((sample.t - start) / (end - start)) * (right - left);
+  const y = (value) => zeroY - (value / scale) * 76;
+  const addSvg = (name, attrs, cls, label) => {
+    const node = document.createElementNS(svg.namespaceURI, name);
+    for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, String(val));
+    if (cls) node.setAttribute("class", cls);
+    if (label != null) node.textContent = label;
+    svg.append(node); return node;
+  };
+  for (const value of [scale, scale / 2, 0, -scale / 2, -scale]) {
+    const yy = y(value);
+    addSvg("line", { x1: left, x2: right, y1: yy, y2: yy }, value === 0 ? "gold-zero" : "gold-grid");
+    const label = value === 0 ? "0" : `${Math.round(Math.abs(value) / 1000)}K`;
+    addSvg("text", { x: left - 7, y: yy + 3, "text-anchor": "end" }, "gold-axis-label", label);
   }
-  const zero = document.createElementNS(svg.namespaceURI, "line");
-  zero.setAttribute("x1", "12"); zero.setAttribute("x2", "468"); zero.setAttribute("y1", "62"); zero.setAttribute("y2", "62");
-  zero.setAttribute("class", "gold-zero"); svg.append(zero);
+  for (let i = 0; i <= 6; i += 1) {
+    const xx = left + (right - left) * i / 6;
+    const grid = document.createElementNS(svg.namespaceURI, "line");
+    grid.setAttribute("x1", String(xx)); grid.setAttribute("x2", String(xx));
+    grid.setAttribute("y1", String(y(scale))); grid.setAttribute("y2", String(y(-scale)));
+    grid.setAttribute("class", "gold-grid gold-grid-vertical"); svg.append(grid);
+    const seconds = end * i / 6;
+    const timeLabel = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+    addSvg("text", { x: xx, y: 205, "text-anchor": "middle", transform: `rotate(-38 ${xx} 205)` }, "gold-time-label", timeLabel);
+  }
   if (samples.length > 1) {
-    const area = document.createElementNS(svg.namespaceURI, "polygon");
-    area.setAttribute("points", `12,62 ${samples.map((sample) => `${x(sample)},${y(sample.v)}`).join(" ")} ${x(samples[samples.length - 1])},62`);
-    area.setAttribute("class", current >= 0 ? "gold-area radiant-area" : "gold-area dire-area");
-    svg.append(area);
-    const line = document.createElementNS(svg.namespaceURI, "polyline");
-    line.setAttribute("points", samples.map((sample) => `${x(sample)},${y(sample.v)}`).join(" "));
-    line.setAttribute("class", current >= 0 ? "gold-line radiant-line" : "gold-line dire-line");
-    svg.append(line);
+    let segments = [];
+    let sign = Math.sign(samples[0].v) || 1;
+    let segment = [samples[0]];
+    for (let i = 1; i < samples.length; i += 1) {
+      const previous = samples[i - 1]; const next = samples[i];
+      if (previous.v * next.v < 0) {
+        const ratio = Math.abs(previous.v) / (Math.abs(previous.v) + Math.abs(next.v));
+        const crossing = { t: previous.t + (next.t - previous.t) * ratio, v: 0 };
+        segment.push(crossing); segments.push({ sign, points: segment });
+        sign = Math.sign(next.v); segment = [crossing, next];
+      } else segment.push(next);
+    }
+    segments.push({ sign, points: segment });
+    for (const part of segments) {
+      const coords = part.points.map((sample) => `${x(sample)},${y(sample.v)}`);
+      addSvg("polygon", { points: `${x(part.points[0])},${zeroY} ${coords.join(" ")} ${x(part.points.at(-1))},${zeroY}` }, `gold-area ${part.sign >= 0 ? "radiant-area" : "dire-area"}`);
+      addSvg("polyline", { points: coords.join(" ") }, `gold-line ${part.sign >= 0 ? "radiant-line" : "dire-line"}`);
+    }
   }
   const last = samples[samples.length - 1];
   const point = document.createElementNS(svg.namespaceURI, "circle");
-  point.setAttribute("cx", String(x(last))); point.setAttribute("cy", String(y(last.v))); point.setAttribute("r", "4");
+  point.setAttribute("cx", String(x(last))); point.setAttribute("cy", String(y(last.v))); point.setAttribute("r", "3.5");
   point.setAttribute("class", current >= 0 ? "gold-point radiant-point" : "gold-point dire-point"); svg.append(point);
   chart.append(svg);
-  const axis = el("div", "gold-chart-axis");
-  axis.append(el("span", null, "−" + gold(Math.round(scale))), el("span", null, "0"), el("span", null, "+" + gold(Math.round(scale))));
-  chart.append(axis);
   if (game.status === "running" && samples.length < 2) chart.append(el("small", "gold-chart-note", "История начнёт строиться, пока эта страница открыта."));
   return chart;
 }
