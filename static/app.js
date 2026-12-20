@@ -918,7 +918,7 @@ function goldAdvantageChart(game) {
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", "График преимущества по золоту: преимущество Света выше нуля, Тьмы ниже нуля");
   const values = samples.map((sample) => sample.v);
-  const scale = Math.max(1000, ...values.map((value) => Math.abs(value)) * 1.12);
+  const scale = Math.max(1000, ...values.map((value) => Math.abs(value) * 1.12));
   const start = samples[0].t;
   const end = Math.max(start + 60, samples[samples.length - 1].t);
   const x = (sample) => 12 + ((sample.t - start) / (end - start)) * 456;
@@ -1038,8 +1038,7 @@ function renderMapStats(holder, maps, selected) {
   holder.append(list);
   holder.dataset.selected = String(current.position);
   const draw = (opened) => {
-    list.replaceChildren();
-    holder.dataset.selected = String(opened.position);
+    const fragment = document.createDocumentFragment();
     for (const game of playable) {
       const card = el("article", `map-card${game === opened ? " is-on" : ""}`);
       const top = el("button", "map-card-top");
@@ -1060,11 +1059,18 @@ function renderMapStats(holder, maps, selected) {
       card.append(top);
       if (game === opened) {
         const body = el("div", "map-stat-body");
-        fillMapBody(body, game);
+        try {
+          fillMapBody(body, game);
+        } catch (error) {
+          console.error("Не удалось отрисовать карту", game.position, error);
+          body.replaceChildren(el("p", "hint", "Статистика этой карты пока не загрузилась."));
+        }
         card.append(body);
       }
-      list.append(card);
+      fragment.append(card);
     }
+    list.replaceChildren(fragment);
+    holder.dataset.selected = String(opened.position);
   };
   draw(current);
   if (focusedKey) {
