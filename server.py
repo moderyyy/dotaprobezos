@@ -421,6 +421,12 @@ def hero_names(token: str) -> dict[int, str]:
     return _hero_names
 
 
+def player_deaths(raw: dict) -> int | None:
+    values = [raw.get(key) for key in ("deaths", "death", "death_count", "deaths_count")]
+    numbers = [int(value) for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    return next((value for value in numbers if value != 0), numbers[0] if numbers else None)
+
+
 def player_view(raw: dict, names: dict[int, str], heroes: dict[int, str]) -> dict:
     account_id = raw.get("account_id")
     hero_id = raw.get("hero_id")
@@ -429,7 +435,7 @@ def player_view(raw: dict, names: dict[int, str], heroes: dict[int, str]) -> dic
         "hero": heroes.get(hero_id) or "",
         "hero_slug": _hero_slugs.get(hero_id) if isinstance(hero_id, int) else "",
         "kills": raw.get("kills"),
-        "deaths": raw.get("deaths"),
+        "deaths": player_deaths(raw),
         "assists": raw.get("assists"),
         "last_hits": raw.get("last_hits"),
         "denies": raw.get("denies"),
@@ -445,7 +451,13 @@ def side_view(raw: dict, team_name: str, names: dict[int, str], heroes: dict[int
     ordered = [player for player in raw.get("players") or [] if isinstance(player, dict)]
     ordered.sort(key=lambda player: player.get("player_slot") if isinstance(player.get("player_slot"), int) else 0)
     players = [player_view(player, names, heroes) for player in ordered]
-    return {"name": team_name, "score": raw.get("score"), "players": players}
+    return {
+        "name": team_name,
+        "score": raw.get("score"),
+        "players": players,
+        "tower_state": raw.get("tower_state"),
+        "barracks_state": raw.get("barracks_state"),
+    }
 
 
 def board_view(game: dict, heroes: dict[int, str]) -> dict | None:
@@ -468,7 +480,25 @@ def board_view(game: dict, heroes: dict[int, str]) -> dict | None:
         "roshan": whole(scoreboard.get("roshan_respawn_timer")),
         "radiant": side_view(scoreboard.get("radiant") or {}, radiant_name, names, heroes),
         "dire": side_view(scoreboard.get("dire") or {}, dire_name, names, heroes),
+        "gold_advantage": current_gold_advantage(scoreboard),
     }
+
+
+def current_gold_advantage(scoreboard: dict) -> int | None:
+    def net_worth(side: object) -> int | None:
+        if not isinstance(side, dict):
+            return None
+        values = [
+            player.get("net_worth")
+            for player in side.get("players") or []
+            if isinstance(player, dict)
+        ]
+        values = [value for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)]
+        return int(sum(values)) if len(values) >= 5 else None
+
+    radiant = net_worth(scoreboard.get("radiant"))
+    dire = net_worth(scoreboard.get("dire"))
+    return radiant - dire if radiant is not None and dire is not None else None
 
 
 def live_games(token: str) -> list[dict]:
@@ -929,7 +959,7 @@ def history_player(player: dict, heroes: dict[int, str]) -> dict:
         "hero": heroes.get(hero_id) or "",
         "hero_slug": _hero_slugs.get(hero_id) if isinstance(hero_id, int) else "",
         "kills": player.get("kills"),
-        "deaths": player.get("deaths"),
+        "deaths": player_deaths(player),
         "assists": player.get("assists"),
         "last_hits": player.get("last_hits"),
         "denies": player.get("denies"),
@@ -956,8 +986,21 @@ def history_board(data: dict, heroes: dict[int, str]) -> dict:
     return {
         "duration": data.get("duration"),
         "roshan": None,
-        "radiant": {"name": radiant_name, "score": data.get("radiant_score"), "players": radiant_players},
-        "dire": {"name": dire_name, "score": data.get("dire_score"), "players": dire_players},
+        "radiant": {
+            "name": radiant_name,
+            "score": data.get("radiant_score"),
+            "players": radiant_players,
+            "tower_state": data.get("tower_status_radiant"),
+            "barracks_state": data.get("barracks_status_radiant"),
+        },
+        "dire": {
+            "name": dire_name,
+            "score": data.get("dire_score"),
+            "players": dire_players,
+            "tower_state": data.get("tower_status_dire"),
+            "barracks_state": data.get("barracks_status_dire"),
+        },
+        "gold_advantage": data.get("radiant_gold_adv") if isinstance(data.get("radiant_gold_adv"), list) else [],
         "winner": radiant_name if data.get("radiant_win") else dire_name,
     }
 

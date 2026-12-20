@@ -61,6 +61,8 @@ const state = {
   teamKey: null,
   playerKey: null,
   heroKey: null,
+  heroSort: "picks",
+  heroSortDirection: "desc",
   serieId: null,
   series: {},
   returnTo: null,
@@ -334,6 +336,14 @@ function matchCard(match) {
   else if (kind === "done") mid.append(el("span", "ok-t", "Завершён"));
   else mid.append(el("span", "time-t", formatTime(match.scheduled_at)));
   mid.append(scoreNode, el("span", "bo-label", `до ${match.bo}`));
+  if (kind === "live") {
+    const advantage = liveGoldAdvantage(match.live);
+    if (Number.isFinite(advantage)) {
+      const leader = advantage > 0 ? "Свет" : advantage < 0 ? "Тьма" : "ровно";
+      const amount = advantage === 0 ? "0" : `${advantage > 0 ? "+" : "−"}${gold(Math.abs(advantage))}`;
+      mid.append(el("span", "gold-badge", `Золото · ${leader} ${amount}`));
+    }
+  }
   const leftTeam = el("div", "team");
   leftTeam.append(crest(left, "sm"));
   if (!shortNameOnly(left)) leftTeam.append(el("b", null, left.name));
@@ -746,10 +756,11 @@ function heroPhoto(player, large) {
 
 function kdaNode(player) {
   const node = el("span", "player-kda");
+  const deaths = Number.isFinite(Number(player.deaths)) && player.deaths != null ? String(player.deaths) : "—";
   node.append(
     el("span", "wl-k", String(player.kills ?? 0)),
     document.createTextNode("/"),
-    el("span", "wl-d", String(player.deaths ?? 0)),
+    el("span", "wl-d", deaths),
     document.createTextNode("/"),
     el("span", "wl-a", String(player.assists ?? 0)),
   );
@@ -850,6 +861,135 @@ function liveBoard(live, winner) {
   return block;
 }
 
+function liveGoldAdvantage(live) {
+  if (Number.isFinite(Number(live?.gold_advantage)) && live?.gold_advantage != null) return Number(live.gold_advantage);
+  const total = (side) => {
+    const players = side?.players || [];
+    const values = players.map((player) => Number(player.net_worth)).filter(Number.isFinite);
+    return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+  };
+  const radiant = total(live?.radiant);
+  const dire = total(live?.dire);
+  return radiant == null || dire == null ? null : radiant - dire;
+}
+
+function liveGoldSamples(game, advantage) {
+  if (!Number.isFinite(advantage)) return [];
+  const matchId = game.live?.match_id || state.openId || "unknown";
+  const key = `nexus-gold:${matchId}:${game.position}`;
+  let samples = [];
+  try { samples = JSON.parse(sessionStorage.getItem(key) || "[]"); } catch {}
+  if (!Array.isArray(samples)) samples = [];
+  const now = Date.now();
+  const last = samples[samples.length - 1];
+  if (!last || now - last.at >= 10000) {
+    samples.push({ at: now, t: Number(game.live?.duration) || 0, v: advantage });
+    samples = samples.slice(-120);
+    try { sessionStorage.setItem(key, JSON.stringify(samples)); } catch {}
+  }
+  return samples;
+}
+
+function goldAdvantageChart(game) {
+  const live = game.live;
+  let samples = [];
+  let current = null;
+  const history = live?.gold_advantage;
+  if (Array.isArray(history) && history.length) {
+    samples = history.map((value, index) => ({ t: index * 60, v: Number(value) })).filter((sample) => Number.isFinite(sample.v));
+    current = samples[samples.length - 1]?.v ?? null;
+  } else if (game.status === "running") {
+    current = liveGoldAdvantage(live);
+    samples = liveGoldSamples(game, current);
+  }
+  if (!samples.length) return null;
+
+  const chart = el("section", "gold-chart");
+  const heading = el("div", "gold-chart-head");
+  heading.append(el("b", null, "Перевес по золоту"));
+  if (current != null) {
+    const side = current > 0 ? (live?.radiant?.name || "Свет") : current < 0 ? (live?.dire?.name || "Тьма") : "Равенство";
+    const lead = current === 0 ? "0" : `${current > 0 ? "+" : "−"}${gold(Math.abs(current))}`;
+    heading.append(el("strong", current > 0 ? "gold-lead radiant-lead" : current < 0 ? "gold-lead dire-lead" : "gold-lead", `${side} ${lead}`));
+  }
+  chart.append(heading);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 480 132");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "График преимущества по золоту: преимущество Света выше нуля, Тьмы ниже нуля");
+  const values = samples.map((sample) => sample.v);
+  const scale = Math.max(1000, ...values.map((value) => Math.abs(value)) * 1.12);
+  const start = samples[0].t;
+  const end = Math.max(start + 60, samples[samples.length - 1].t);
+  const x = (sample) => 12 + ((sample.t - start) / (end - start)) * 456;
+  const y = (value) => 62 - (value / scale) * 50;
+  const zero = document.createElementNS(svg.namespaceURI, "line");
+  zero.setAttribute("x1", "12"); zero.setAttribute("x2", "468"); zero.setAttribute("y1", "62"); zero.setAttribute("y2", "62");
+  zero.setAttribute("class", "gold-zero"); svg.append(zero);
+  if (samples.length > 1) {
+    const line = document.createElementNS(svg.namespaceURI, "polyline");
+    line.setAttribute("points", samples.map((sample) => `${x(sample)},${y(sample.v)}`).join(" "));
+    line.setAttribute("class", current >= 0 ? "gold-line radiant-line" : "gold-line dire-line");
+    svg.append(line);
+  }
+  const last = samples[samples.length - 1];
+  const point = document.createElementNS(svg.namespaceURI, "circle");
+  point.setAttribute("cx", String(x(last))); point.setAttribute("cy", String(y(last.v))); point.setAttribute("r", "4");
+  point.setAttribute("class", current >= 0 ? "gold-point radiant-point" : "gold-point dire-point"); svg.append(point);
+  chart.append(svg);
+  const axis = el("div", "gold-chart-axis");
+  axis.append(el("span", null, "−" + gold(Math.round(scale))), el("span", null, "0"), el("span", null, "+" + gold(Math.round(scale))));
+  chart.append(axis);
+  if (game.status === "running" && samples.length < 2) chart.append(el("small", "gold-chart-note", "История начнёт строиться, пока эта страница открыта."));
+  return chart;
+}
+
+function structureMarker(label, alive) {
+  return el("span", `structure-marker${alive === false ? " is-destroyed" : alive == null ? " is-unknown" : ""}`, label);
+}
+
+function buildingOverview(game) {
+  const live = game.live;
+  if (!live || ![live.radiant, live.dire].some((side) => Number.isInteger(side?.tower_state))) return null;
+  const board = el("section", "building-board");
+  board.append(el("div", "building-title", "Башни и трон"));
+  const lanes = [
+    ["Верх", [10, 9, 8], [5, 4]],
+    ["Центр", [7, 6, 5], [3, 2]],
+    ["Низ", [4, 3, 2], [1, 0]],
+  ];
+  for (const [key, side] of [["radiant", live.radiant], ["dire", live.dire]]) {
+    const team = el("div", `building-team ${key}`);
+    const head = el("div", "building-team-head");
+    head.append(el("b", null, side.name || (key === "radiant" ? "Свет" : "Тьма")));
+    const throneAlive = game.status === "running" ? true : game.winner ? side.name === game.winner : null;
+    const throne = el("span", `throne-status${throneAlive === false ? " is-destroyed" : throneAlive == null ? " is-unknown" : ""}`);
+    throne.append(el("i", null, "◆"), el("span", null, throneAlive === false ? "Трон разрушен" : throneAlive == null ? "Трон —" : "Трон цел"));
+    head.append(throne);
+    team.append(head);
+    for (const [name, towerBits, barrackBits] of lanes) {
+      const row = el("div", "building-lane");
+      row.append(el("span", "building-lane-name", name));
+      const towerGroup = el("span", "building-icons");
+      towerBits.forEach((bit, index) => towerGroup.append(structureMarker(`T${index + 1}`, Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null)));
+      row.append(towerGroup);
+      if (Number.isInteger(side.barracks_state)) {
+        const barracksGroup = el("span", "building-barracks", "Бараки");
+        for (const bit of barrackBits) barracksGroup.append(structureMarker(bit % 2 ? "Б" : "Д", Boolean(side.barracks_state & (1 << bit))));
+        row.append(barracksGroup);
+      }
+      team.append(row);
+    }
+    const base = el("div", "building-base");
+    const t4 = el("span", "building-icons");
+    for (const bit of [1, 0]) t4.append(structureMarker("T4", Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null));
+    base.append(el("span", "building-lane-name", "База"), t4);
+    team.append(base);
+    board.append(team);
+  }
+  return board;
+}
+
 function fillMapBody(body, game) {
   body.replaceChildren();
   if (game.winner) {
@@ -859,7 +999,13 @@ function fillMapBody(body, game) {
   } else if (game.status === "running") {
     body.append(el("p", "stat-clock", "Карта ещё идёт"));
   }
-  if (game.live) body.append(liveBoard(game.live, game.winner));
+  if (game.live) {
+    const buildings = buildingOverview(game);
+    if (buildings) body.append(buildings);
+    body.append(liveBoard(game.live, game.winner));
+    const chart = goldAdvantageChart(game);
+    if (chart) body.append(chart);
+  }
   else if (game.status === "finished") body.append(el("p", "hint", "Источник не отдал статистику этой карты."));
   else body.append(el("p", "hint", "Статистика этой карты ещё не готова."));
 }
@@ -872,6 +1018,9 @@ function mapLabel(game) {
 }
 
 function renderMapStats(holder, maps, selected) {
+  for (const game of maps || []) {
+    if (game?.status === "running" && game.live) liveGoldSamples(game, liveGoldAdvantage(game.live));
+  }
   const snapshot = JSON.stringify(maps || []);
   if (holder.dataset.snapshot === snapshot) return;
   const focusedKey = holder.contains(document.activeElement) ? document.activeElement.dataset.refreshFocus : "";
@@ -2171,7 +2320,7 @@ function renderHeroes() {
     banner.append(photo, info);
     const tiles = el("div", "player-tiles");
     for (const [label, value, note] of [
-      ["Пики", String(hero.picks), "про-игры"],
+      ["Сыграно карт", String(hero.picks), "про-игры"],
       ["Баны", String(hero.bans), "про-игры"],
       ["Винрейт", `${hero.winrate}%`, "среди пиков"],
     ]) {
@@ -2193,34 +2342,57 @@ function renderHeroes() {
     .then((body) => {
       if (state.page !== "heroes" || state.heroKey) return;
       state.heroes = body.heroes || [];
-      root.replaceChildren();
-      const head = el("div", "section-head");
-      const titles = el("div");
-      titles.append(el("h2", null, "Герои"));
-      titles.append(el("p", null, "Сортировка по числу пиков в про-играх"));
-      head.append(titles);
-      const grid = el("div", "hero-grid");
-      if (!state.heroes.length) grid.append(el("p", "hint", "Список героев сейчас не загрузился."));
-      for (const hero of state.heroes) {
-        const card = el("button", "hero-card");
-        card.type = "button";
-        if (hero.slug) {
-          const img = document.createElement("img");
-          img.alt = "";
-          img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${hero.slug}.png`;
-          img.loading = "lazy";
-          img.decoding = "async";
-          card.append(img);
+      const paintCatalog = () => {
+        root.replaceChildren();
+        const head = el("div", "section-head");
+        const titles = el("div");
+        titles.append(el("h2", null, "Герои"));
+        titles.append(el("p", null, "Пики и винрейт в профессиональных картах"));
+        head.append(titles);
+        const controls = el("div", "hero-sort");
+        for (const [key, label] of [["picks", "Сыграно карт"], ["winrate", "Винрейт"]]) {
+          const active = state.heroSort === key;
+          const button = el("button", `hero-sort-button${active ? " active" : ""}`);
+          button.type = "button";
+          button.setAttribute("aria-label", `Сортировать по ${label.toLowerCase()} ${active && state.heroSortDirection === "desc" ? "по возрастанию" : "по убыванию"}`);
+          button.setAttribute("aria-pressed", String(active));
+          button.append(document.createTextNode(label), el("span", "sort-arrow", active ? state.heroSortDirection === "desc" ? " ↓" : " ↑" : " ↕"));
+          button.addEventListener("click", () => {
+            if (state.heroSort === key) state.heroSortDirection = state.heroSortDirection === "desc" ? "asc" : "desc";
+            else { state.heroSort = key; state.heroSortDirection = "desc"; }
+            paintCatalog();
+          });
+          controls.append(button);
         }
-        card.append(el("b", null, hero.name), el("small", null, `${hero.winrate}% · ${hero.picks} пиков`));
-        card.addEventListener("click", () => {
-          state.heroKey = String(hero.id);
-          renderHeroes();
+        const grid = el("div", "hero-grid");
+        const multiplier = state.heroSortDirection === "asc" ? 1 : -1;
+        const heroes = [...state.heroes].sort((a, b) => {
+          const order = ((Number(a[state.heroSort]) || 0) - (Number(b[state.heroSort]) || 0)) * multiplier;
+          return order || String(a.name || "").localeCompare(String(b.name || ""), "ru");
         });
-        grid.append(card);
-      }
-      head.classList.add("rise-in");
-      root.append(head, grid);
+        if (!heroes.length) grid.append(el("p", "hint", "Список героев сейчас не загрузился."));
+        for (const hero of heroes) {
+          const card = el("button", "hero-card");
+          card.type = "button";
+          if (hero.slug) {
+            const img = document.createElement("img");
+            img.alt = "";
+            img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${hero.slug}.png`;
+            img.loading = "lazy";
+            img.decoding = "async";
+            card.append(img);
+          }
+          card.append(el("b", null, hero.name), el("small", null, `${hero.picks} карт · ${hero.winrate}%`));
+          card.addEventListener("click", () => {
+            state.heroKey = String(hero.id);
+            renderHeroes();
+          });
+          grid.append(card);
+        }
+        head.classList.add("rise-in");
+        root.append(head, controls, grid);
+      };
+      paintCatalog();
     })
     .catch(() => {
       if (state.page === token) root.replaceChildren(el("p", "hint", "Список героев сейчас не загрузился."));
