@@ -2541,13 +2541,13 @@ button.rank-row {
 .map-lane { fill: none; stroke: #303b48; stroke-width: 12; stroke-linecap: round; }
 .map-lane.map-main { stroke-width: 16; }
 .map-river { fill: none; stroke: #202c3b; stroke-width: 6; stroke-linecap: round; }
-.map-building circle { fill: #18bd56; stroke: #0c8b3c; stroke-width: 2; }
+.map-building circle { fill: #18bd56 !important; stroke: #0c8b3c !important; stroke-width: 2; }
 .map-building text { fill: #07130b; font-size: 7px; font-weight: 900; text-anchor: middle; font-family: system-ui, sans-serif; }
-.map-building.dire circle { fill: #ed3150; stroke: #ba1834; }
+.map-building.dire circle { fill: #ed3150 !important; stroke: #ba1834 !important; }
 .map-building.dire text { fill: #23070d; }
-.map-building.destroyed circle { fill: #444a52; stroke: #343a42; opacity: .7; }
+.map-building.destroyed circle { fill: #68717c !important; stroke: #89929d !important; opacity: .88; }
 .map-building.destroyed text { fill: #15191e; }
-.map-building.unknown circle { fill: #76808c; stroke: #545d68; opacity: .75; }
+.map-building.unknown circle { fill: #76808c !important; stroke: #a4acb5 !important; opacity: .9; }
 .map-legend { display: flex; justify-content: center; gap: 12px; color: var(--muted); font-size: 9px; }
 .map-legend span::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--green); }
 .map-legend span:nth-child(2)::before { background: var(--blue); }
@@ -2655,7 +2655,7 @@ button.rank-row {
   height: 176px;
   overflow: visible;
 }
-.gold-axis-label, .gold-time-label { fill: var(--muted); font: 10px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.gold-axis-label, .gold-time-label { fill: var(--text); color: var(--text); font: 10px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .gold-time-label { font-size: 9px; }
 .gold-zero {
   stroke: var(--line-strong);
@@ -2682,12 +2682,14 @@ button.rank-row {
   color: var(--muted);
   font-size: 10px;
 }
-.networth-lead { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 5px 10px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.networth-lead { display: grid; grid-template-columns: 1fr; align-items: center; gap: 5px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
 .networth-caption { color: var(--muted); font-size: 11px; }
-.networth-value { font-size: 11px; font-variant-numeric: tabular-nums; }
-.networth-value.radiant-lead { color: var(--green); }
-.networth-value.dire-lead { color: var(--blue); }
-.networth-bar { display: flex; grid-column: 1 / -1; height: 4px; overflow: hidden; border-radius: 4px; background: var(--blue); }
+.networth-summary { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.networth-team { overflow: hidden; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.networth-team.radiant-lead { color: var(--green); }
+.networth-team.dire-lead { color: var(--loss); }
+.networth-value { flex: none; padding: 2px 8px; border: 1px solid var(--gold-badge-border); border-radius: 999px; background: var(--gold-badge-bg); color: var(--gold-badge-text) !important; font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.networth-bar { display: flex; height: 4px; overflow: hidden; border-radius: 4px; background: var(--loss); }
 .networth-bar .radiant-fill { height: 100%; background: var(--green); }
 .networth-bar .dire-fill { flex: 1; }
 .hist {

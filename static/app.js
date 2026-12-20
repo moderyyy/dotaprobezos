@@ -999,9 +999,13 @@ function netWorthOverview(game) {
   const lead = netWorthLead(game);
   if (!lead) return null;
   const sideName = lead.value > 0 ? lead.radiant : lead.value < 0 ? lead.dire : "Равенство";
+  const amount = Math.abs(lead.value);
   const panel = el("section", "networth-lead");
   panel.append(el("span", "networth-caption", "Перевес по нетворсу"));
-  panel.append(el("strong", `networth-value ${lead.value > 0 ? "radiant-lead" : lead.value < 0 ? "dire-lead" : ""}`, `${sideName} ${lead.value > 0 ? "+" : lead.value < 0 ? "−" : ""}${gold(Math.abs(lead.value))}`));
+  const summary = el("div", "networth-summary");
+  summary.append(el("strong", `networth-team ${lead.value > 0 ? "radiant-lead" : lead.value < 0 ? "dire-lead" : ""}`, sideName));
+  summary.append(el("span", "networth-value", lead.value === 0 ? "0" : `+${gold(amount)}`));
+  panel.append(summary);
   const total = sideNetWorth(game.live.radiant) + sideNetWorth(game.live.dire);
   const bar = el("div", "networth-bar");
   const radiantBar = el("span", "radiant-fill");
