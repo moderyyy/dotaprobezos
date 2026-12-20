@@ -328,11 +328,14 @@ function paintHero() {
   const title = document.querySelector("#heroTitle");
   const sub = document.querySelector("#heroSub");
   const event = featuredEvent();
+  const listTitle = document.querySelector("#schedule h2");
   if (!event) {
     title.textContent = "Матчи Dota 2";
     sub.textContent = "Ближайший турнир первого уровня появится здесь";
+    if (listTitle) listTitle.hidden = true;
     return;
   }
+  if (listTitle) listTitle.hidden = false;
   title.textContent = event.name;
   const when = eventSpan(event.matches);
   sub.textContent = when ? `◷ ${when}` : "";
@@ -1076,7 +1079,7 @@ async function renderValveTeams() {
   titles.append(el("p", null, "Рейтинг Valve"));
   head.append(titles);
   const card = el("article", "card");
-  card.append(el("div", "card-title", "Valve Rankings"));
+  card.append(el("div", "card-title", "Рейтинг Valve"));
   if (!teams.length) card.append(el("p", "hint", "Рейтинг сейчас не загрузился."));
   for (const team of teams) {
     const row = el("button", "rank-row");

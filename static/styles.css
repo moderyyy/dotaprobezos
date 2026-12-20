@@ -39,6 +39,11 @@ button {
   color: inherit;
   cursor: pointer;
 }
+h1,
+h2,
+h3 {
+  font-weight: 600;
+}
 a {
   color: inherit;
   text-decoration: none;
@@ -66,8 +71,8 @@ a {
   align-items: center;
   gap: 10px;
   min-width: 180px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0;
   font-size: 16px;
   line-height: 1.05;
 }
@@ -78,7 +83,7 @@ a {
   color: #14200c;
   display: grid;
   place-items: center;
-  font-weight: 1000;
+  font-weight: 600;
   font-size: 21px;
   clip-path: polygon(0 18%, 72% 0, 100% 24%, 100% 82%, 28% 100%, 0 76%);
 }
@@ -91,7 +96,7 @@ a {
 .mobile-nav button {
   border: 0;
   background: transparent;
-  color: #aab7c9;
+  color: #a1a1aa;
   padding: 12px 14px;
   border-radius: 9px;
 }
@@ -188,9 +193,9 @@ a {
 .eyebrow {
   color: var(--lime);
   font-size: 11px;
-  letter-spacing: 0.16em;
-  font-weight: 800;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  font-weight: 500;
+  text-transform: none;
 }
 .hero h1 {
   position: relative;
@@ -204,13 +209,13 @@ a {
   position: relative;
   z-index: 1;
   margin: 0;
-  color: #a9b8c9;
+  color: #a1a1aa;
 }
 .hero-meta {
   display: flex;
   gap: 18px;
   margin-top: 14px;
-  color: #bdc8d7;
+  color: #a1a1aa;
   font-size: 12px;
   flex-wrap: wrap;
 }
@@ -273,7 +278,7 @@ a {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 14px;
-  font-weight: 750;
+  font-weight: 600;
 }
 .muted {
   color: var(--muted);
@@ -290,7 +295,7 @@ a {
   background: #202e41;
   color: #c5d0de;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
 }
 .pill.live {
   background: #18181b;
@@ -337,9 +342,9 @@ a {
   display: grid;
   place-items: center;
   font-size: 21px;
-  font-weight: 900;
-  background: linear-gradient(145deg, #283d58, #152335);
-  border: 1px solid #3a506d;
+  font-weight: 600;
+  background: #18181b;
+  border: 1px solid var(--line);
 }
 .crest.spirit {
   color: #e9f3ff;
@@ -349,8 +354,8 @@ a {
 }
 .score {
   font-size: 42px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .score span.lead {
   color: var(--lime);
@@ -401,16 +406,16 @@ a {
   width: 27px;
   height: 27px;
   border-radius: 7px;
-  background: linear-gradient(135deg, #526b84, #25364a);
+  background: #18181b;
   display: grid;
   place-items: center;
   font-size: 10px;
   color: #f3f6fa;
-  font-weight: 800;
+  font-weight: 600;
 }
 .map-score {
   text-align: center;
-  font-weight: 900;
+  font-weight: 600;
   font-size: 18px;
 }
 .map-score small {
@@ -476,10 +481,10 @@ a {
   width: 37px;
   height: 37px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #5a718c, #1d2d42);
+  background: #18181b;
   display: grid;
   place-items: center;
-  font-weight: 900;
+  font-weight: 600;
 }
 .mini-player b {
   display: block;
@@ -508,13 +513,13 @@ a {
 .rank {
   width: 22px;
   color: var(--muted);
-  font-weight: 800;
+  font-weight: 600;
 }
 .team-name {
-  font-weight: 700;
+  font-weight: 500;
 }
 .score-tag {
-  font-weight: 850;
+  font-weight: 600;
 }
 .team-banner {
   display: flex;
@@ -522,7 +527,7 @@ a {
   gap: 18px;
   padding: 20px;
   border-radius: 14px;
-  background: linear-gradient(100deg, #182c38, #111c2a);
+  background: var(--panel);
   border: 1px solid var(--line);
   margin-bottom: 16px;
 }
@@ -547,7 +552,7 @@ a {
   background: #1b2a3d;
   padding: 9px 13px;
   border-radius: 9px;
-  font-weight: 700;
+  font-weight: 500;
 }
 .button.primary {
   background: var(--lime);
@@ -728,14 +733,14 @@ td {
 }
 .hero h1 {
   font-size: 32px;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
   text-transform: none;
   margin: 0 0 8px;
-  font-weight: 700;
+  font-weight: 500;
 }
 .hero p {
   font-size: 16px;
-  color: #c3cfdd;
+  color: #a1a1aa;
 }
 .sched {
   display: grid;
@@ -751,7 +756,7 @@ td {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-weight: 800;
+  font-weight: 600;
   margin-bottom: 10px;
 }
 .cal-head button,
@@ -761,7 +766,7 @@ td {
   border-radius: 8px;
   width: 30px;
   height: 30px;
-  color: #c8d3e1;
+  color: #d4d4d8;
 }
 .cal {
   display: grid;
@@ -787,7 +792,7 @@ td {
 .cal span.today {
   background: var(--lime);
   color: #14200c;
-  font-weight: 800;
+  font-weight: 600;
 }
 .status-list button {
   display: flex;
@@ -799,7 +804,7 @@ td {
   background: transparent;
   padding: 10px 12px;
   border-radius: 8px;
-  color: #c8d3e1;
+  color: #d4d4d8;
   text-align: left;
 }
 .status-list button em {
@@ -811,7 +816,7 @@ td {
   background: #1b2d22;
   border-left-color: var(--lime);
   color: var(--text);
-  font-weight: 700;
+  font-weight: 500;
 }
 .dot {
   width: 10px;
@@ -821,7 +826,7 @@ td {
   display: inline-block;
 }
 .side-title {
-  font-weight: 800;
+  font-weight: 600;
   margin: 0 0 8px;
 }
 .check {
@@ -829,7 +834,7 @@ td {
   align-items: center;
   gap: 10px;
   padding: 6px 0;
-  color: #c8d3e1;
+  color: #d4d4d8;
   cursor: pointer;
 }
 .check input {
@@ -863,15 +868,15 @@ td {
   border: 1px solid var(--line);
   background: #18181b;
   border-radius: 10px;
-  color: #c8d3e1;
+  color: #d4d4d8;
   line-height: 1.3;
 }
 .date-chips button.active,
 .pill-btns button.active {
-  background: linear-gradient(#7fdc42, #58b52a);
-  border-color: #93ea5e;
-  color: #10200a;
-  font-weight: 800;
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #14200c;
+  font-weight: 600;
 }
 .pill-btns {
   display: none;
@@ -893,7 +898,7 @@ td {
   padding: 14px 14px 12px;
   margin-bottom: 12px;
   cursor: pointer;
-  animation: card-in 0.32s ease both;
+  animation: none;
   transition: border-color 0.2s ease, transform 0.2s ease;
 }
 .mcard:nth-child(2) { animation-delay: 0.03s; }
@@ -930,8 +935,8 @@ td {
 .bo-label {
   color: var(--muted);
   font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .mcard:hover {
   border-color: #456079;
@@ -1008,8 +1013,8 @@ td {
 .m-score {
   font-size: 26px;
   line-height: 1.1;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .m-score span.lead {
   color: var(--lime);
@@ -1021,7 +1026,7 @@ td {
   grid-column: 1 / -1;
   text-align: center;
   font-size: 11px;
-  color: #c3cfdd;
+  color: #a1a1aa;
 }
 .empty {
   display: none;
@@ -1055,7 +1060,7 @@ td {
   justify-content: space-between;
   align-items: center;
   margin: 18px 0 10px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .res-head a {
   font-weight: 400;
@@ -1086,7 +1091,7 @@ button.res {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-weight: 800;
+  font-weight: 600;
   font-size: 16px;
 }
 .res small {
@@ -1094,8 +1099,8 @@ button.res {
   font-size: 11px;
 }
 .side-right .card-title {
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  text-transform: none;
+  letter-spacing: 0;
   font-size: 14px;
 }
 .side-right .tabs {
@@ -1127,10 +1132,10 @@ button.res {
   border-radius: 7px;
   display: grid;
   place-items: center;
-  font: 800 11px/1 inherit;
+  font: 600 11px/1 inherit;
   font-style: normal;
   color: #fff;
-  background: linear-gradient(135deg, var(--c1), var(--c2));
+  background: #18181b;
 }
 .hp .bar2 {
   height: 4px;
@@ -1507,7 +1512,7 @@ img.ink-light {
   font-style: normal;
   color: var(--lime);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
 }
 .tour-card em.tier-soft {
   color: var(--muted);
@@ -1523,8 +1528,8 @@ img.ink-light {
   place-items: center;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 .op-logo img {
   width: 40px;
@@ -1550,7 +1555,7 @@ img.ink-light {
   margin: 0;
   font-size: 22px;
   letter-spacing: -0.03em;
-  font-weight: 700;
+  font-weight: 500;
 }
 .serie-head p {
   margin: 4px 0 0;
@@ -1561,8 +1566,8 @@ img.ink-light {
   margin: 8px 0 0;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--muted);
 }
 .group-head,
@@ -1657,9 +1662,9 @@ img.ink-light {
 .bracket-lane h3 {
   margin: 0 0 8px;
   font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .bracket-lane + .bracket-lane {
   padding-top: 16px;
@@ -1702,7 +1707,7 @@ img.ink-light {
 .bmatch .bo-mini {
   color: var(--muted);
   font-size: 10px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0;
 }
 .bracket.flow {
   display: grid;
@@ -1718,8 +1723,8 @@ img.ink-light {
   margin: 8px 0;
   color: var(--muted);
   font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .flow-next::before {
   content: "↓ ";
@@ -1808,7 +1813,7 @@ img.ink-light {
   align-items: center;
   gap: 8px;
   margin: 0 0 6px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .board-title span:nth-child(2) {
   margin-left: auto;
@@ -1838,7 +1843,7 @@ img.ink-light {
   height: 48px;
   border-radius: 8px;
   overflow: hidden;
-  background: linear-gradient(160deg, #31465f, #172433);
+  background: #18181b;
   flex: none;
 }
 .hero-photo {
@@ -1859,7 +1864,7 @@ img.ink-light {
   color: #f4f7fb;
   font-style: normal;
   font-size: 9px;
-  font-weight: 800;
+  font-weight: 600;
   text-align: center;
 }
 .player-who {
@@ -1874,18 +1879,18 @@ img.ink-light {
 }
 .wl-k {
   color: var(--text);
-  font-weight: 800;
+  font-weight: 600;
 }
 .wl-d {
   color: #a1a1aa;
-  font-weight: 800;
+  font-weight: 600;
 }
 .wl-a {
   color: #9eb0c6;
 }
 .player-gold {
   color: #f0c14a;
-  font-weight: 800;
+  font-weight: 600;
 }
 .team-grid {
   display: grid;
@@ -1931,8 +1936,8 @@ button.roster-card {
 .player-cols {
   color: var(--muted);
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 .player-who {
   min-width: 0;
@@ -1945,7 +1950,7 @@ button.roster-card {
   white-space: nowrap;
 }
 .player-name {
-  font-weight: 800;
+  font-weight: 600;
 }
 .player-hero {
   color: var(--muted);
@@ -2021,11 +2026,11 @@ button.rank-row {
 }
 .tour-head {
   margin: 14px 0 8px;
-  font-weight: 800;
+  font-weight: 600;
   font-size: 13px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #d5e2f0;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #d4d4d8;
 }
 .filter-scroll {
   display: flex;
@@ -2044,7 +2049,7 @@ button.rank-row {
   color: #d5e0ee;
   border-radius: 999px;
   padding: 8px 14px;
-  font-weight: 700;
+  font-weight: 500;
   transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
 }
 .chip-filter:active,
@@ -2072,7 +2077,7 @@ button.rank-row {
   background: #141416;
   color: var(--lime);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .today-btn[hidden] {
   display: none;
@@ -2089,17 +2094,17 @@ button.rank-row {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #18181b;
-  color: #c8d3e1;
-  font-weight: 700;
+  color: #d4d4d8;
+  font-weight: 500;
   transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
 }
 .region-row button.active {
-  background: linear-gradient(#7fdc42, #58b52a);
-  border-color: #93ea5e;
-  color: #10200a;
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #14200c;
 }
 .rise-in {
-  animation: card-in 0.38s ease both;
+  animation: none;
 }
 .rise-in + .rise-in {
   animation-delay: 0.05s;
@@ -2149,7 +2154,7 @@ button.rank-row {
   display: grid;
   place-items: center;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .form-cell.win {
   background: #24381c;
@@ -2177,7 +2182,7 @@ button.rank-row {
   background: #1b3320;
   border: 1px solid #577d3d;
   color: var(--lime);
-  font-weight: 700;
+  font-weight: 500;
 }
 .winner-banner strong {
   color: #fff;
@@ -2196,7 +2201,7 @@ button.rank-row {
   border-radius: 999px;
   padding: 2px 7px;
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .map-list {
   display: grid;
@@ -2241,11 +2246,11 @@ button.rank-row {
 }
 .map-win {
   color: var(--lime);
-  font-weight: 800;
+  font-weight: 600;
 }
 .map-live {
   color: #f4f4f5;
-  font-weight: 800;
+  font-weight: 600;
 }
 .map-stat-body {
   padding: 0 12px 12px;
@@ -2313,7 +2318,7 @@ button.rank-row {
   border-radius: 8px;
   min-width: 36px;
   padding: 7px 12px;
-  font-weight: 800;
+  font-weight: 600;
 }
 .map-tab.is-on {
   background: var(--lime);
