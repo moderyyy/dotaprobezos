@@ -1,11 +1,29 @@
 const tg = window.Telegram?.WebApp;
 
 function paintChrome() {
-  const color = "#09090b";
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#09090b";
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = color;
   tg?.setHeaderColor?.(color);
   tg?.setBackgroundColor?.(color);
+}
+
+function setTheme(theme, persist = true) {
+  const value = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = value;
+  const toggle = document.querySelector("#themeToggle");
+  const next = value === "dark" ? "светлую" : "тёмную";
+  if (toggle) {
+    toggle.setAttribute("aria-label", `Включить ${next} тему`);
+    toggle.title = `Включить ${next} тему`;
+    toggle.innerHTML = value === "dark"
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.4A8.4 8.4 0 0 1 8.6 3.8 8.5 8.5 0 1 0 20.2 15.4Z"></path></svg>';
+  }
+  paintChrome();
+  if (persist) {
+    try { localStorage.setItem("nexus-theme", value); } catch {}
+  }
 }
 
 if (tg) {
@@ -13,7 +31,7 @@ if (tg) {
   tg.expand();
   tg.disableVerticalSwipes?.();
 }
-paintChrome();
+setTheme(document.documentElement.dataset.theme || "dark", false);
 
 const TZ = "Europe/Moscow";
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
@@ -52,6 +70,7 @@ const state = {
   scrolledDay: "",
   scheduleScroll: 0,
   loaded: false,
+  dataStamp: "",
   people: new Map(),
   peopleReady: false,
   cal: new Date(),
@@ -300,6 +319,7 @@ function matchCard(match) {
   const kind = cardKind(match);
   const card = el("article", `mcard${kind === "live" ? " live" : ""}${kind === "done" ? " done" : ""}`);
   card.dataset.id = String(match.id);
+  card.dataset.payloadStamp = JSON.stringify(match);
   card.tabIndex = 0;
   card.setAttribute("role", "button");
   const [left, right] = match.teams;
@@ -446,6 +466,9 @@ function paintCalendar() {
   const days = new Date(year, month + 1, 0).getDate();
   const cells = Math.ceil((offset + days) / 7) * 7;
   const busy = new Set(allCards().map((match) => dayKey(match.scheduled_at)).filter(Boolean));
+  const stamp = JSON.stringify([year, month, state.day, state.liveOnly, [...busy].sort()]);
+  if (state.calendarStamp === stamp && calEl.childElementCount) return;
+  state.calendarStamp = stamp;
   calEl.replaceChildren();
   for (const name of WEEK) calEl.append(el("b", null, name));
   for (let index = 0; index < cells; index += 1) {
@@ -475,11 +498,16 @@ function paintResults() {
     .filter((match) => match.status === "finished")
     .sort((a, b) => new Date(b.scheduled_at || 0) - new Date(a.scheduled_at || 0))
     .slice(0, 4);
+  const stamp = JSON.stringify(done);
+  if (state.resultsStamp === stamp && resGrid.childElementCount) return;
+  const focusedId = resGrid.contains(document.activeElement) ? document.activeElement.dataset.id : "";
+  state.resultsStamp = stamp;
   resGrid.replaceChildren();
   for (const match of done) {
     const [left, right] = match.teams;
     const box = el("button", "res");
     box.type = "button";
+    box.dataset.id = String(match.id);
     box.setAttribute("aria-label", `${left.name} ${left.score ?? 0} : ${right.score ?? 0} ${right.name}`);
     const row = el("div");
     row.append(crest(left, "xs"), document.createTextNode(`${left.score ?? 0} : ${right.score ?? 0}`), crest(right, "xs"));
@@ -487,22 +515,41 @@ function paintResults() {
     box.addEventListener("click", () => openMatch(match));
     resGrid.append(box);
   }
+  if (focusedId) {
+    resGrid.querySelectorAll("[data-id]").forEach((button) => {
+      if (button.dataset.id === focusedId) button.focus({ preventScroll: true });
+    });
+  }
 }
 
 function paintList() {
   const matches = shownMatches();
-  const stamp = matches.map((match) => `${match.id}:${match.status}:${(match.teams || []).map((team) => team.score).join("-")}`).join("|");
-  if (stamp === state.listStamp && listEl.childElementCount) return;
-  state.listStamp = stamp;
-  listEl.replaceChildren();
   const liveRows = state.liveOnly || state.tournament
     ? []
     : allCards().filter((match) => match.status === "running");
+  const rest = state.liveOnly ? matches : matches.filter((match) => match.status !== "running");
+  const renderedRows = [...liveRows, ...rest];
+  const structureStamp = JSON.stringify(renderedRows.map((match) => [match.id, match.status, canonicalTour(match.tournament)]));
+  if (state.listStructureStamp === structureStamp && listEl.childElementCount) {
+    const activeId = listEl.contains(document.activeElement) ? document.activeElement.dataset.id : "";
+    const cardsById = new Map([...listEl.querySelectorAll(".mcard")].map((card) => [card.dataset.id, card]));
+    for (const match of renderedRows) {
+      const current = cardsById.get(String(match.id));
+      const stamp = JSON.stringify(match);
+      if (current && current.dataset.payloadStamp !== stamp) {
+        const next = matchCard(match);
+        current.replaceWith(next);
+        if (activeId && activeId === String(match.id)) next.focus({ preventScroll: true });
+      }
+    }
+    return;
+  }
+  state.listStructureStamp = structureStamp;
+  listEl.replaceChildren();
   emptyEl.classList.toggle("show", !matches.length && !liveRows.length);
   if (!state.loaded && !matches.length) emptyEl.textContent = "Загружаю матчи…";
   else if (state.error && !matches.length) emptyEl.textContent = state.error;
   else if (!matches.length) emptyEl.textContent = state.liveOnly ? "Сейчас матчей в эфире нет" : "В этот день матчей нет";
-  const rest = state.liveOnly ? matches : matches.filter((match) => match.status !== "running");
   if (liveRows.length) {
     listEl.append(el("div", "tour-head", "Сейчас"));
     for (const match of liveRows) listEl.append(matchCard(match));
@@ -523,18 +570,24 @@ function paintFilters() {
   const box = document.querySelector("#filterScroll");
   const names = [...new Set(scopeMatches().map((match) => canonicalTour(match.tournament)).filter(Boolean))];
   if (state.tournament && !names.includes(state.tournament)) state.tournament = "";
+  const liveCount = allCards().filter((match) => match.status === "running").length;
+  const stamp = JSON.stringify([names, liveCount, state.liveOnly, state.tournament]);
+  if (state.filterStamp === stamp && box.childElementCount) return;
+  const focusedKey = box.contains(document.activeElement) ? document.activeElement.dataset.filterKey : "";
+  state.filterStamp = stamp;
   box.replaceChildren();
   const all = el("button", `chip-filter${!state.liveOnly && !state.tournament ? " active" : ""}`, "Все");
   all.type = "button";
+  all.dataset.filterKey = "all";
   all.setAttribute("aria-pressed", !state.liveOnly && !state.tournament ? "true" : "false");
   all.addEventListener("click", () => {
     state.liveOnly = false;
     state.tournament = "";
     paint();
   });
-  const liveCount = allCards().filter((match) => match.status === "running").length;
   const live = el("button", `chip-filter live${state.liveOnly ? " active" : ""}`, liveCount ? `В эфире · ${liveCount}` : "В эфире");
   live.type = "button";
+  live.dataset.filterKey = "live";
   live.setAttribute("aria-pressed", state.liveOnly ? "true" : "false");
   live.addEventListener("click", () => {
     state.liveOnly = !state.liveOnly;
@@ -545,6 +598,7 @@ function paintFilters() {
   for (const name of names) {
     const button = el("button", `chip-filter${state.tournament === name ? " active" : ""}`, name);
     button.type = "button";
+    button.dataset.filterKey = `tournament-${name}`;
     button.title = name;
     button.setAttribute("aria-pressed", state.tournament === name ? "true" : "false");
     button.addEventListener("click", () => {
@@ -554,6 +608,19 @@ function paintFilters() {
     });
     box.append(button);
   }
+  if (focusedKey) {
+    box.querySelectorAll("[data-filter-key]").forEach((button) => {
+      if (button.dataset.filterKey === focusedKey) button.focus({ preventScroll: true });
+    });
+  }
+}
+
+function paintLiveData() {
+  paintHero();
+  paintFilters();
+  paintCalendar();
+  paintList();
+  paintResults();
 }
 
 function paint() {
@@ -738,6 +805,7 @@ function playerLine(player, sideName) {
   const block = el("div", "player-block");
   const row = el("button", "player");
   row.type = "button";
+  row.dataset.refreshFocus = `player-${player.account_id || player.name || "unknown"}`;
   const who = el("div", "player-who");
   const text = el("div");
   text.append(el("span", "player-name", player.name || "Игрок"));
@@ -804,6 +872,10 @@ function mapLabel(game) {
 }
 
 function renderMapStats(holder, maps, selected) {
+  const snapshot = JSON.stringify(maps || []);
+  if (holder.dataset.snapshot === snapshot) return;
+  const focusedKey = holder.contains(document.activeElement) ? document.activeElement.dataset.refreshFocus : "";
+  holder.dataset.snapshot = snapshot;
   holder.replaceChildren();
   const playable = (maps || []).filter((game) => game && (game.live || game.status));
   if (!playable.length) {
@@ -818,10 +890,12 @@ function renderMapStats(holder, maps, selected) {
   holder.dataset.selected = String(current.position);
   const draw = (opened) => {
     list.replaceChildren();
+    holder.dataset.selected = String(opened.position);
     for (const game of playable) {
       const card = el("article", `map-card${game === opened ? " is-on" : ""}`);
       const top = el("button", "map-card-top");
       top.type = "button";
+      top.dataset.refreshFocus = `map-${game.position}`;
       top.setAttribute("aria-expanded", game === opened ? "true" : "false");
       top.append(el("b", null, mapLabel(game)));
       if (game.winner) top.append(el("span", "map-win", game.winner));
@@ -830,6 +904,9 @@ function renderMapStats(holder, maps, selected) {
       top.addEventListener("click", () => {
         holder.dataset.selected = String(game.position);
         draw(game);
+        list.querySelectorAll("[data-refresh-focus]").forEach((button) => {
+          if (button.dataset.refreshFocus === `map-${game.position}`) button.focus({ preventScroll: true });
+        });
       });
       card.append(top);
       if (game === opened) {
@@ -841,6 +918,11 @@ function renderMapStats(holder, maps, selected) {
     }
   };
   draw(current);
+  if (focusedKey) {
+    list.querySelectorAll("[data-refresh-focus]").forEach((button) => {
+      if (button.dataset.refreshFocus === focusedKey) button.focus({ preventScroll: true });
+    });
+  }
 }
 
 async function fetchMaps(match) {
@@ -1002,6 +1084,7 @@ let loadBusy = false;
 async function load({ quiet = false } = {}) {
   if (loadBusy) return;
   loadBusy = true;
+  let changed = false;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
@@ -1011,15 +1094,26 @@ async function load({ quiet = false } = {}) {
     if (body.source === "loading" && state.matches.length) {
       state.source = "loading";
     } else {
-      state.matches = body.matches || [];
-      state.live = body.live || [];
-      state.source = body.source || "error";
-      state.error = body.error || (response.ok ? null : "Не получилось получить расписание");
+      const matches = body.matches || [];
+      const live = body.live || [];
+      const source = body.source || "error";
+      const error = body.error || (response.ok ? null : "Не получилось получить расписание");
+      const stamp = JSON.stringify([source, error, matches, live]);
+      changed = stamp !== state.dataStamp;
+      if (changed) {
+        state.matches = matches;
+        state.live = live;
+        state.source = source;
+        state.error = error;
+        state.dataStamp = stamp;
+      }
     }
     if (body.source === "loading") setTimeout(() => load({ quiet: true }), 1500);
     else state.loaded = true;
   } catch (error) {
     if (!quiet) {
+      changed = true;
+      state.dataStamp = "";
       state.matches = [];
       state.live = [];
       state.error = "Сервер не ответил.";
@@ -1029,9 +1123,11 @@ async function load({ quiet = false } = {}) {
     loadBusy = false;
   }
   const matchOpen = sheetEl.classList.contains("active");
-  paint();
-  if (state.page === "tournaments" && !state.serieId && (!quiet || !document.querySelector(".tour-card"))) renderTournaments();
-  if (state.page === "insights" && (!quiet || !document.querySelector("#insights-body .tile"))) renderInsights();
+  if (changed) {
+    paintLiveData();
+    if (state.page === "tournaments" && !state.serieId && (!quiet || !document.querySelector(".tour-card"))) renderTournaments();
+    if (state.page === "insights" && (!quiet || !document.querySelector("#insights-body .tile"))) renderInsights();
+  }
   if (matchOpen && state.page === "match") {
     scheduleEl.classList.remove("active");
     sheetEl.classList.add("active");
@@ -1039,8 +1135,11 @@ async function load({ quiet = false } = {}) {
     const score = sheetBody.querySelector(".score");
     if (opened && score) {
       const pair = centerMark(opened);
-      score.replaceChildren();
-      if (pair) score.append(el("span", null, String(pair[0])), document.createTextNode(` : ${pair[1]}`));
+      const nextScore = pair ? `${pair[0]} : ${pair[1]}` : "";
+      if (score.textContent.trim() !== nextScore) {
+        score.replaceChildren();
+        if (pair) score.append(el("span", null, String(pair[0])), document.createTextNode(` : ${pair[1]}`));
+      }
     }
     const holder = sheetBody.querySelector(".map-stats");
     if (opened && holder && opened.status === "running") {
@@ -1125,11 +1224,11 @@ function formChart(points) {
   const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
   line.setAttribute("d", `M${coords.join(" L")}`);
   line.setAttribute("fill", "none");
-  line.setAttribute("stroke", "#a5f05a");
+  line.setAttribute("stroke", getComputedStyle(document.documentElement).getPropertyValue("--chart-accent").trim());
   line.setAttribute("stroke-width", "3");
   const fill = document.createElementNS("http://www.w3.org/2000/svg", "path");
   fill.setAttribute("d", `M${coords.join(" L")} L${width} ${height} L0 ${height}Z`);
-  fill.setAttribute("fill", "#a5f05a");
+  fill.setAttribute("fill", getComputedStyle(document.documentElement).getPropertyValue("--chart-accent").trim());
   fill.setAttribute("opacity", "0.08");
   svg.append(fill, line);
   return svg;
@@ -2273,6 +2372,16 @@ function renderSearch(items) {
 document.querySelector("#search").addEventListener("click", () => {
   searchPanel.hidden = false;
   searchInput.focus();
+});
+document.querySelector("#themeToggle").addEventListener("click", () => {
+  setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+});
+const calendarToggle = document.querySelector("#calendarToggle");
+const calendarContent = document.querySelector("#calendarContent");
+calendarToggle.addEventListener("click", () => {
+  const expanded = calendarToggle.getAttribute("aria-expanded") !== "true";
+  calendarToggle.setAttribute("aria-expanded", String(expanded));
+  calendarContent.classList.toggle("is-open", expanded);
 });
 searchInput.addEventListener("input", () => {
   clearTimeout(searchTimer);
