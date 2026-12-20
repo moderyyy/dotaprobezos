@@ -154,7 +154,6 @@ def normalize(match: dict) -> dict:
         "map": map_number(match),
         "teams": [team_view(opponents[0], results), team_view(opponents[1], results)],
         "games": games_view(match),
-        "streams": streams_view(match),
     }
 
 
@@ -351,12 +350,15 @@ def norm_name(value: str | None) -> str:
 
 def same_team(team: dict, steam_name: str) -> bool:
     other = norm_name(steam_name)
-    if len(other) < 2:
+    if not other:
         return False
     keys = [norm_name(team.get("name")), norm_name(team.get("acronym"))]
-    keys = [key for key in keys if len(key) >= 2]
+    keys = [key for key in keys if key]
     if other in keys:
         return True
+    if len(other) < 2:
+        return False
+    keys = [key for key in keys if len(key) >= 2]
     for key in keys:
         if len(key) >= 5 and len(other) >= 5 and (key in other or other in key):
             return True
@@ -635,7 +637,6 @@ def steam_card(game: dict, heroes: dict[int, str]) -> dict | None:
             team_card(dire, dire_name, "Тьма", dire_wins),
         ],
         "games": [],
-        "streams": [],
         "live": board,
         "spectators": spectators,
     }
@@ -818,13 +819,50 @@ def tier_index() -> list[tuple[int, str, int]]:
     return rows
 
 
+def league_bits(key: str) -> tuple[str, str | None, str | None]:
+    year = None
+    season = None
+    core = key
+    if len(core) > 4 and core[-4:].isdigit() and core[-4:].startswith("20"):
+        year = core[-4:]
+        core = core[:-4]
+    marker = core.rfind("season")
+    if marker >= 0 and core[marker + 6 :].isdigit():
+        season = core[marker + 6 :]
+        core = core[:marker]
+    elif core and core[-1].isdigit():
+        digits = ""
+        while core and core[-1].isdigit():
+            digits = core[-1] + digits
+            core = core[:-1]
+        if 1 <= len(digits) <= 2:
+            season = str(int(digits))
+        else:
+            core += digits
+    return core, season, year
+
+
+def leagues_match(target: str, key: str) -> bool:
+    if key in target or target in key:
+        return True
+    target_core, target_season, target_year = league_bits(target)
+    key_core, key_season, key_year = league_bits(key)
+    if len(target_core) < 6 or target_core != key_core:
+        return False
+    if target_season and key_season and target_season != key_season:
+        return False
+    if target_year and key_year and target_year != key_year:
+        return False
+    return True
+
+
 def league_ids_for(title: str) -> list[int]:
     target = norm_name(title)
     if len(target) < 6:
         return []
     found = []
     for _, key, league_id in tier_index():
-        if key in target:
+        if leagues_match(target, key):
             found.append(league_id)
             if len(found) == 3:
                 break
@@ -1005,10 +1043,10 @@ def build_series_maps(match: dict) -> list[dict]:
             if isinstance(row.get("start_time"), int) and abs(row["start_time"] - when) < 14 * 3600
         ]
         near.sort(key=lambda row: abs(row["start_time"] - when))
-        chosen = near[:limit]
+        chosen = near[:12]
     if when is not None:
         chosen.sort(key=lambda row: abs((row.get("start_time") or 0) - when))
-    ordered = chosen[:limit]
+    ordered = chosen[: max(limit, 12)]
     ordered.sort(key=lambda item: item.get("start_time") or 0)
 
     def board_for(row: dict) -> dict | None:
@@ -1022,7 +1060,7 @@ def build_series_maps(match: dict) -> list[dict]:
         return board
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        finished = [board for board in pool.map(board_for, ordered) if board]
+        finished = [board for board in pool.map(board_for, ordered) if board][:limit]
     live = match.get("live")
     live_id = (live or {}).get("match_id")
     if live_id:
@@ -2431,9 +2469,16 @@ def search_catalog(query: str) -> dict:
 class Handler(BaseHTTPRequestHandler):
     def send_json(self, body: dict, status: int = 200) -> None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        encoding = ""
+        if "gzip" in (self.headers.get("Accept-Encoding") or "") and len(data) > 500:
+            data = gzip.compress(data, compresslevel=5)
+            encoding = "gzip"
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -2521,26 +2566,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
         if path == "/api/matches":
             status, body = payload()
-            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            self.send_json(body, status)
             return
         prefix = "/api/matches/"
         if path.startswith(prefix) and path.endswith("/maps"):
             match_id = urllib.parse.unquote(path[len(prefix) : -len("/maps")])
             match = find_match(match_id)
-            body = {"maps": series_maps(match) if match else []}
-            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            self.send_json({"maps": series_maps(match) if match else []})
             return
         self.serve_static(path)
 

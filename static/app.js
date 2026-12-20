@@ -262,6 +262,8 @@ function crest(team, size) {
   node.classList.add("has-logo");
   const img = document.createElement("img");
   img.alt = "";
+  img.loading = "lazy";
+  img.decoding = "async";
   img.src = src;
   img.addEventListener("error", () => {
     node.classList.remove("has-logo");
@@ -493,13 +495,13 @@ function paintList() {
   if (stamp === state.listStamp && listEl.childElementCount) return;
   state.listStamp = stamp;
   listEl.replaceChildren();
-  emptyEl.classList.toggle("show", !matches.length);
-  if (!state.loaded && !matches.length) emptyEl.textContent = "Загружаю матчи…";
-  else if (state.error && !matches.length) emptyEl.textContent = state.error;
-  else if (!matches.length) emptyEl.textContent = state.liveOnly ? "Сейчас матчей в эфире нет" : "В этот день матчей нет";
   const liveRows = state.liveOnly || state.tournament
     ? []
     : allCards().filter((match) => match.status === "running");
+  emptyEl.classList.toggle("show", !matches.length && !liveRows.length);
+  if (!state.loaded && !matches.length) emptyEl.textContent = "Загружаю матчи…";
+  else if (state.error && !matches.length) emptyEl.textContent = state.error;
+  else if (!matches.length) emptyEl.textContent = state.liveOnly ? "Сейчас матчей в эфире нет" : "В этот день матчей нет";
   const rest = state.liveOnly ? matches : matches.filter((match) => match.status !== "running");
   if (liveRows.length) {
     listEl.append(el("div", "tour-head", "Сейчас"));
@@ -531,7 +533,7 @@ function paintFilters() {
     paint();
   });
   const liveCount = allCards().filter((match) => match.status === "running").length;
-  const live = el("button", `chip-filter live${state.liveOnly ? " active" : ""}`, liveCount ? `LIVE · ${liveCount}` : "LIVE");
+  const live = el("button", `chip-filter live${state.liveOnly ? " active" : ""}`, liveCount ? `В эфире · ${liveCount}` : "В эфире");
   live.type = "button";
   live.setAttribute("aria-pressed", state.liveOnly ? "true" : "false");
   live.addEventListener("click", () => {
@@ -574,6 +576,8 @@ function showPage(id) {
   document.querySelectorAll("[data-page]").forEach((button) => {
     const on = button.dataset.page === id || (id === "match" && button.dataset.page === "schedule");
     button.classList.toggle("active", on);
+    if (on) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
   document.querySelector(".hero").hidden = id !== "schedule";
   document.body.style.overflow = "";
@@ -661,6 +665,8 @@ function heroPhoto(player, large) {
     const img = document.createElement("img");
     if (!large) img.className = "hero-photo";
     img.alt = player.hero || "";
+    img.loading = "lazy";
+    img.decoding = "async";
     img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${player.hero_slug}.png`;
     img.addEventListener("error", () => img.remove());
     wrap.append(img);
@@ -716,6 +722,8 @@ function itemRow(player) {
     const cell = el("span", "item");
     const img = document.createElement("img");
     img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
     img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/items/${item.slug}.png`;
     img.addEventListener("error", () => cell.remove());
     cell.append(img);
@@ -784,6 +792,7 @@ function fillMapBody(body, game) {
     body.append(el("p", "stat-clock", "Карта ещё идёт"));
   }
   if (game.live) body.append(liveBoard(game.live, game.winner));
+  else if (game.status === "finished") body.append(el("p", "hint", "Источник не отдал статистику этой карты."));
   else body.append(el("p", "hint", "Статистика этой карты ещё не готова."));
 }
 
@@ -813,9 +822,10 @@ function renderMapStats(holder, maps, selected) {
       const card = el("article", `map-card${game === opened ? " is-on" : ""}`);
       const top = el("button", "map-card-top");
       top.type = "button";
+      top.setAttribute("aria-expanded", game === opened ? "true" : "false");
       top.append(el("b", null, mapLabel(game)));
       if (game.winner) top.append(el("span", "map-win", game.winner));
-      else if (game.status === "running") top.append(el("span", "map-live", "LIVE"));
+      else if (game.status === "running") top.append(el("span", "map-live", "В эфире"));
       else top.append(el("span", null, "Открыть"));
       top.addEventListener("click", () => {
         holder.dataset.selected = String(game.position);
@@ -861,6 +871,8 @@ function playerFace(person) {
   if (person.avatar) {
     const img = document.createElement("img");
     img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
     img.src = person.avatar;
     img.addEventListener("error", () => {
       face.textContent = (person.name || "?").slice(0, 1);
@@ -956,7 +968,7 @@ function openMatch(match) {
   const titles = el("div");
   titles.append(el("h2", null, match.tournament || `${left.name} — ${right.name}`));
   titles.append(el("p", null, [match.stage, match.scheduled_at ? `${formatTime(match.scheduled_at)} МСК` : "", `серия до ${match.bo}`].filter(Boolean).join(" · ")));
-  head.append(titles, el("span", match.status === "running" ? "pill live" : "pill good", match.status === "running" ? "LIVE" : match.status === "finished" ? "ЗАВЕРШЁН" : "СКОРО"));
+  head.append(titles, el("span", match.status === "running" ? "pill live" : "pill good", match.status === "running" ? "В эфире" : match.status === "finished" ? "Завершён" : "Скоро"));
   const feature = el("article", "card match-feature");
   const teams = el("div", "match-teams");
   const leftSide = el("div", "team");
@@ -1128,6 +1140,8 @@ function heroFace(slug, label) {
   if (slug) {
     const img = document.createElement("img");
     img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
     img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${slug}.png`;
     img.addEventListener("error", () => img.remove());
     face.append(img);
@@ -1173,7 +1187,6 @@ async function renderValveTeams() {
   titles.append(el("p", null, "Рейтинг Valve"));
   head.append(titles);
   const card = el("article", "card");
-  card.append(el("div", "card-title", "Рейтинг Valve"));
   if (!teams.length) card.append(el("p", "hint", "Рейтинг сейчас не загрузился."));
   for (const team of teams) {
     const row = el("button", "rank-row");
@@ -1247,6 +1260,8 @@ function renderValveTeam(root, page) {
       const img = document.createElement("img");
       img.alt = match.league || "";
       img.title = match.league || "";
+      img.loading = "lazy";
+      img.decoding = "async";
       img.src = match.league_logo;
       img.addEventListener("load", () => watchInk(img));
       league.append(img);
@@ -1350,6 +1365,7 @@ async function renderValvePlayers() {
   for (const [key, label] of [["europe", "Европа"], ["americas", "Америка"], ["se_asia", "ЮВА"], ["china", "Китай"]]) {
     const button = el("button", state.division === key ? "active" : "", label);
     button.type = "button";
+    button.setAttribute("aria-pressed", state.division === key ? "true" : "false");
     button.addEventListener("click", () => {
       state.division = key;
       state.ladderLimit = 100;
@@ -1411,6 +1427,8 @@ function renderValvePlayer(root, page) {
   if (page.avatar) {
     const img = document.createElement("img");
     img.alt = "";
+    img.loading = "lazy";
+    img.decoding = "async";
     img.src = page.avatar;
     img.addEventListener("error", () => {
       photo.textContent = (page.name || "?").slice(0, 1);
@@ -1559,13 +1577,17 @@ function renderTeamDetail(root, group) {
     const foe = (match.teams || []).find((item) => item !== mine) || { name: "—" };
     const outcome = seriesResult(team, match);
     const tr = document.createElement("tr");
-    tr.append(el("td", null, foe.name || "—"));
+    const word = outcome === "win" ? "Победа" : outcome === "loss" ? "Поражение" : match.status === "running" ? "В эфире" : "Скоро";
+    const open = el("button", "table-open", foe.name || "Матч");
+    open.type = "button";
+    open.setAttribute("aria-label", `${foe.name || "Соперник"}, открыть матч`);
+    open.addEventListener("click", () => openMatch(match));
+    const foeCell = document.createElement("td");
+    foeCell.append(open);
+    tr.append(foeCell);
     tr.append(el("td", null, match.status === "not_started" || match.status === "postponed" ? "– : –" : `${mine?.score ?? 0} : ${foe.score ?? 0}`));
-    const word = outcome === "win" ? "Победа" : outcome === "loss" ? "Поражение" : match.status === "running" ? "LIVE" : "Скоро";
     tr.append(el("td", outcome === "win" ? "win" : outcome === "loss" ? "loss" : "", word));
     tr.append(el("td", null, formatTime(match.scheduled_at)));
-    tr.style.cursor = "pointer";
-    tr.addEventListener("click", () => openMatch(match));
     tbody.append(tr);
   }
   table.append(thead, tbody);
@@ -1745,6 +1767,8 @@ function operatorMark(name, logo, large) {
   }
   const img = document.createElement("img");
   img.alt = "";
+  img.loading = "lazy";
+  img.decoding = "async";
   img.src = logo;
   img.addEventListener("error", () => {
     img.remove();
@@ -1824,7 +1848,10 @@ function roundLabel(name) {
     .replace(/Quarterfinal/gi, "четвертьфинал")
     .replace(/Semifinal/gi, "полуфинал")
     .replace(/\bFinal\b/gi, "финал")
-    .replace(/\bRound\b/gi, "раунд");
+    .replace(/\bRound\b/gi, "раунд")
+    .replace(/Decider Match/gi, "решающий матч")
+    .replace(/Winners Match/gi, "матч победителей")
+    .replace(/Elimination Match/gi, "матч на вылет");
 }
 
 function roundKey(name) {
@@ -2034,6 +2061,8 @@ function renderHeroes() {
     if (hero.slug) {
       const img = document.createElement("img");
       img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
       img.src = `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/${hero.slug}.png`;
       photo.append(img);
     }
@@ -2122,7 +2151,7 @@ function renderInsights() {
   const tiles = el("div", "player-tiles");
   for (const [label, value] of [
     ["Сегодня", String(today.length)],
-    ["Лайв", String(rows.filter((match) => match.status === "running").length)],
+    ["В эфире", String(rows.filter((match) => match.status === "running").length)],
     ["Скоро", String(rows.filter((match) => match.status !== "running" && match.status !== "finished").length)],
     ["Турниры", String(groups.length)],
   ]) {
