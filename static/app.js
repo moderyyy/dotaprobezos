@@ -1074,7 +1074,12 @@ function renderMapStats(holder, maps, selected) {
   }
 }
 
+const mapFetchIds = new Map();
+
 async function fetchMaps(match) {
+  const key = String(match.id);
+  const requestId = (mapFetchIds.get(key) || 0) + 1;
+  mapFetchIds.set(key, requestId);
   let maps = [];
   try {
     const response = await fetch(`/api/matches/${encodeURIComponent(match.id)}/maps`);
@@ -1094,6 +1099,7 @@ async function fetchMaps(match) {
       live: null,
     }));
   }
+  if (mapFetchIds.get(key) !== requestId) return null;
   return maps;
 }
 
@@ -1218,7 +1224,7 @@ function openMatch(match) {
   showPage("match");
   state.openId = match.id;
   fetchMaps(match).then((maps) => {
-    if (state.openId !== match.id) return;
+    if (state.openId !== match.id || !maps) return;
     renderMapStats(holder, maps, keep);
   });
 }
@@ -1292,9 +1298,8 @@ async function load({ quiet = false } = {}) {
     }
     const holder = sheetBody.querySelector(".map-stats");
     if (opened && holder && opened.status === "running") {
-      const selected = holder.dataset.selected || "";
       const maps = await fetchMaps(opened);
-      if (state.openId === opened.id) renderMapStats(holder, maps, selected);
+      if (state.openId === opened.id && maps) renderMapStats(holder, maps, holder.dataset.selected || "");
     }
   }
 }
@@ -1946,6 +1951,7 @@ async function ensurePlayers() {
     .slice(0, 4);
   for (const match of finished) {
     const maps = await fetchMaps(match);
+    if (!maps) continue;
     for (const game of maps) {
       if (!game.live) continue;
       for (const side of [game.live.radiant, game.live.dire]) {
