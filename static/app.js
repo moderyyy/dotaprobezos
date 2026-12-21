@@ -216,7 +216,7 @@ function shownMatches() {
 }
 
 function preferredLogo(team) {
-  return team.logo_dark || team.logo_light || team.logo || "";
+  return team.logo_light || team.logo || team.logo_dark || "";
 }
 
 const inkCache = new Map();
@@ -2184,6 +2184,7 @@ function bracketMatch(match, byId) {
 }
 
 function sourceLine(source, byId) {
+  if (source.type === "loser") return "";
   const word = source.type === "loser" ? "проигравший" : "победитель";
   const prev = byId?.get(source.id);
   if (!prev) return word;
@@ -2294,12 +2295,11 @@ function bracketGrid(matches) {
   const lanes = [
     ["upper", "Верхняя сетка"],
     ["lower", "Нижняя сетка"],
-    ["grand", "Гранд-финал"],
     ["other", "Сетка"],
   ];
   const board = el("div", "bracket-board");
   for (const [side, title] of lanes) {
-    const rows = matches.filter((match) => bracketSide(match.round) === side);
+    const rows = matches.filter((match) => bracketSide(match.round) === side && bracketSide(match.round) !== "grand");
     if (!rows.length) continue;
     const section = el("section", "bracket-lane");
     section.append(el("h3", null, title));
