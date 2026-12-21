@@ -1409,9 +1409,9 @@ button.res {
     padding: 0 16px 92px;
   }
   .hero {
-    margin: 13px 0;
-    padding: 19px;
-    min-height: 125px;
+    margin: 0 0 6px;
+    padding: 0;
+    min-height: 0;
   }
   .hero h1 {
     font-size: 22px;
@@ -1653,6 +1653,8 @@ button.res {
   padding: 0;
   box-shadow: none;
 }
+.crest.has-logo img,
+.op-logo img { object-fit: contain !important; }
 img.ink-light {
   filter: invert(1);
 }

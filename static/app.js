@@ -2164,12 +2164,6 @@ function roundRank(name) {
 function bracketMatch(match, byId) {
   const [left, right] = match.teams || [];
   const card = el("div", "bmatch");
-  const sources = (match.sources || []).map((source) => sourceLine(source, byId)).filter(Boolean);
-  if (sources.length) {
-    const from = el("div", "flow-sources");
-    for (const line of sources) from.append(el("span", null, line));
-    card.append(from);
-  }
   card.append(teamLine(left, right, match.status), teamLine(right, left, match.status));
   if (match.bo) card.append(el("small", "bo-mini", `BO${match.bo}`));
   const known = allCards().find((item) => String(item.id) === String(match.id));
@@ -2181,17 +2175,6 @@ function bracketMatch(match, byId) {
     });
   }
   return card;
-}
-
-function sourceLine(source, byId) {
-  return "";
-  const word = source.type === "loser" ? "проигравший" : "победитель";
-  const prev = byId?.get(source.id);
-  if (!prev) return word;
-  const [left, right] = prev.teams || [];
-  const pair = `${left?.acronym || left?.name || "TBD"} — ${right?.acronym || right?.name || "TBD"}`;
-  const round = shortRound(prev.round || "");
-  return round ? `${word} · ${round}: ${pair}` : `${word}: ${pair}`;
 }
 
 function teamLine(team, other, status) {

@@ -2432,7 +2432,15 @@ def logo_is_dark(url: str) -> bool:
     except (urllib.error.URLError, TimeoutError, OSError):
         _ink_cache[url] = False
         return False
-    dark = png_is_dark(data) is True
+    stripped = data.lstrip()
+    if stripped.startswith(b"<") and b"<svg" in stripped[:512].lower():
+        svg = stripped.decode("utf-8", errors="ignore").lower()
+        colors = re.findall(r"(?:fill|stroke)\s*[:=]\s*[\"']?\s*(#[0-9a-f]{3,8}|black|white|currentcolor)", svg)
+        colors = [color for color in colors if color not in {"none", "currentcolor"}]
+        light = any(color == "white" or color in {"#fff", "#ffffff", "#ffffffff"} for color in colors)
+        dark = not light
+    else:
+        dark = png_is_dark(data) is True
     _ink_cache[url] = dark
     return dark
 
