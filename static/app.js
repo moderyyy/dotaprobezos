@@ -989,9 +989,9 @@ function buildingOverview(game) {
   addPath("M0 0 H360 V360 H0 Z", "map-ground");
   addPath("M0 55 Q55 78 96 48 T185 64 T275 42 T360 60 V0 H0 Z M0 302 Q52 278 104 306 T204 291 T300 311 T360 292 V360 H0 Z", "map-forest");
   addPath("M166 0 C145 52 207 79 184 128 S140 198 181 235 S222 302 194 360", "map-river");
-  addPath("M24 205 C104 164 203 124 337 48", "map-lane map-top");
-  addPath("M18 275 C115 232 224 171 344 100", "map-lane map-main");
-  addPath("M22 338 C123 290 235 220 348 151", "map-lane map-bottom");
+  addPath("M34 330 L34 72 Q34 34 72 34 H326", "map-lane map-top");
+  addPath("M34 330 L326 34", "map-lane map-main");
+  addPath("M34 330 H288 Q326 330 326 292 V34", "map-lane map-bottom");
   const addNode = (x, y, label, sideKey, state) => {
     const group = document.createElementNS(svg.namespaceURI, "g");
     group.setAttribute("class", `map-building ${sideKey}${state === false ? " destroyed" : state == null ? " unknown" : ""}`);
@@ -1004,8 +1004,8 @@ function buildingOverview(game) {
     const throneAlive = game.status === "running" ? true : game.winner ? side.name === game.winner : null;
     const radiant = key === "radiant";
     const lanes = radiant
-      ? [[[10,35,199],[9,65,185],[8,96,171]],[[7,30,270],[6,65,254],[5,101,236]],[[4,31,333],[3,66,316],[2,102,297]]]
-      : [[[10,267,88],[9,300,69],[8,331,51]],[[7,278,139],[6,309,119],[5,338,102]],[[4,284,190],[3,316,170],[2,342,153]]];
+      ? [[[10,34,275],[9,34,225],[8,34,175]],[[7,76,290],[6,112,252],[5,148,216]],[[4,86,330],[3,142,330],[2,198,330]]]
+      : [[[10,174,34],[9,226,34],[8,278,34]],[[7,216,148],[6,254,110],[5,292,72]],[[4,278,330],[3,326,282],[2,326,226]]];
     lanes.flat().forEach(([bit,x,y]) => addNode(x,y,"tower",key,Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null));
     const barrackBits = radiant ? [[5,120,159],[4,128,154],[3,126,224],[2,134,219],[1,128,285],[0,136,280]] : [[5,232,109],[4,240,104],[3,249,153],[2,257,148],[1,258,205],[0,266,200]];
     for (const [bit,x,y] of barrackBits) addNode(x,y,"▪",key,Number.isInteger(side.barracks_state) ? Boolean(side.barracks_state & (1 << bit)) : null);
@@ -2184,7 +2184,7 @@ function bracketMatch(match, byId) {
 }
 
 function sourceLine(source, byId) {
-  if (source.type === "loser") return "";
+  return "";
   const word = source.type === "loser" ? "проигравший" : "победитель";
   const prev = byId?.get(source.id);
   if (!prev) return word;
@@ -2299,7 +2299,7 @@ function bracketGrid(matches) {
   ];
   const board = el("div", "bracket-board");
   for (const [side, title] of lanes) {
-    const rows = matches.filter((match) => bracketSide(match.round) === side && bracketSide(match.round) !== "grand");
+    const rows = matches.filter((match) => bracketSide(match.round) === side);
     if (!rows.length) continue;
     const section = el("section", "bracket-lane");
     section.append(el("h3", null, title));
