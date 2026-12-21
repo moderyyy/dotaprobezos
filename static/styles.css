@@ -1584,6 +1584,7 @@ button.res {
 @media (max-width: 900px) {
   .sched {
     grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
   .center,
   .date-row {
@@ -1591,7 +1592,7 @@ button.res {
   }
   .side-left {
     display: block;
-    margin-bottom: 12px;
+    margin: 0 0 4px;
   }
   .pill-btns {
     display: flex;
@@ -1608,9 +1609,13 @@ button.res {
 }
 @media (max-width: 620px) {
   .hero {
-    margin: 4px 0 8px;
+    margin: 0 0 4px;
     padding: 0;
   }
+  .sched.solo,
+  .sched.solo .center,
+  .sched.solo .side-left { min-height: 0; }
+  .date-row { margin: 0 0 10px; }
   .hero h1 {
     font-size: 22px;
   }
@@ -1648,11 +1653,13 @@ button.res {
   object-position: center !important;
 }
 .crest.has-logo {
-  background: none;
+  background: #dfe2e7;
   border: 0;
   padding: 0;
   box-shadow: none;
 }
+.crest.has-logo.inked-dark,
+.op-logo.inked-dark { background: #20242a; }
 .crest.has-logo img,
 .op-logo img { object-fit: contain !important; }
 img.ink-light {
@@ -1735,6 +1742,8 @@ img.ink-light {
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0;
+  border-radius: 8px;
+  background: #dfe2e7;
 }
 .op-logo img {
   display: block;

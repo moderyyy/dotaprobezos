@@ -216,17 +216,18 @@ function shownMatches() {
 }
 
 function preferredLogo(team) {
-  return team.logo_light || team.logo || team.logo_dark || "";
+  return team.logo_dark || team.logo_light || team.logo || "";
 }
 
 const inkCache = new Map();
+const inkCacheVersion = "v2";
 const inkQueue = [];
 let inkActive = 0;
 
 function rememberInk(src, dark) {
   inkCache.set(src, dark);
   try {
-    sessionStorage.setItem(`ink:${src}`, dark ? "1" : "0");
+    sessionStorage.setItem(`ink:${inkCacheVersion}:${src}`, dark ? "1" : "0");
   } catch (error) {
     /* private mode */
   }
@@ -240,7 +241,10 @@ function pumpInk() {
       .then((response) => (response.ok ? response.json() : { dark: false }))
       .then((body) => {
         rememberInk(job.src, !!body.dark);
-        if (body.dark) job.img.classList.add("ink-light");
+        if (body.dark) {
+          job.img.classList.add("ink-light");
+          job.img.closest(".crest, .op-logo")?.classList.add("inked-dark");
+        }
       })
       .catch(() => rememberInk(job.src, false))
       .finally(() => {
@@ -254,14 +258,20 @@ function watchInk(img) {
   const src = img.getAttribute("src") || "";
   if (!src) return;
   if (inkCache.has(src)) {
-    if (inkCache.get(src)) img.classList.add("ink-light");
+    if (inkCache.get(src)) {
+      img.classList.add("ink-light");
+      img.closest(".crest, .op-logo")?.classList.add("inked-dark");
+    }
     return;
   }
   try {
-    const saved = sessionStorage.getItem(`ink:${src}`);
+    const saved = sessionStorage.getItem(`ink:${inkCacheVersion}:${src}`);
     if (saved === "0" || saved === "1") {
       rememberInk(src, saved === "1");
-      if (saved === "1") img.classList.add("ink-light");
+      if (saved === "1") {
+        img.classList.add("ink-light");
+        img.closest(".crest, .op-logo")?.classList.add("inked-dark");
+      }
       return;
     }
   } catch (error) {
@@ -281,6 +291,7 @@ function crest(team, size) {
     return node;
   }
   node.classList.add("has-logo");
+  if (team.logo_dark && src === team.logo_dark) node.classList.add("dark-asset");
   const img = document.createElement("img");
   img.alt = "";
   img.loading = "lazy";
@@ -1007,7 +1018,7 @@ function buildingOverview(game) {
       ? [[[10,34,275],[9,34,225],[8,34,175]],[[7,76,290],[6,112,252],[5,148,216]],[[4,86,330],[3,142,330],[2,198,330]]]
       : [[[10,174,34],[9,226,34],[8,278,34]],[[7,216,148],[6,254,110],[5,292,72]],[[4,278,330],[3,326,282],[2,326,226]]];
     lanes.flat().forEach(([bit,x,y]) => addNode(x,y,"tower",key,Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null));
-    const barrackBits = radiant ? [[5,120,159],[4,128,154],[3,126,224],[2,134,219],[1,128,285],[0,136,280]] : [[5,232,109],[4,240,104],[3,249,153],[2,257,148],[1,258,205],[0,266,200]];
+    const barrackBits = radiant ? [[5,34,130],[4,45,124],[3,180,182],[2,188,174],[1,130,330],[0,141,330]] : [[5,282,34],[4,293,34],[3,234,128],[2,242,120],[1,326,204],[0,326,193]];
     for (const [bit,x,y] of barrackBits) addNode(x,y,"▪",key,Number.isInteger(side.barracks_state) ? Boolean(side.barracks_state & (1 << bit)) : null);
     const base = radiant ? [[1,23,350],[0,34,341]] : [[1,350,28],[0,340,39]];
     base.forEach(([bit,x,y]) => addNode(x,y,"tower",key,Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null));
@@ -2036,13 +2047,13 @@ function tournamentGroups() {
       groups.set(key, {
         id: match.serie_id,
         name: match.tournament || "Турнир",
-        logo: match.league_logo || "",
+        logo: { logo_dark: match.league_logo_dark || "", logo_light: match.league_logo_light || "", logo: match.league_logo || "" },
         rows: [],
       });
     }
     const group = groups.get(key);
     group.rows.push(match);
-    if (!group.logo && match.league_logo) group.logo = match.league_logo;
+    if (!group.logo?.logo && match.league_logo) group.logo = { logo_dark: match.league_logo_dark || "", logo_light: match.league_logo_light || "", logo: match.league_logo };
   }
   const rank = (rows) => (rows.some((match) => match.status === "running") ? 0 : rows.some((match) => match.status !== "finished") ? 1 : 2);
   return [...groups.values()].sort((a, b) => rank(a.rows) - rank(b.rows) || b.rows.length - a.rows.length);
@@ -2051,10 +2062,13 @@ function tournamentGroups() {
 function operatorMark(name, logo, large) {
   const mark = el("span", `op-logo${large ? " large" : ""}`);
   const letters = markLetters(name);
+  const darkAsset = typeof logo === "object" && !!logo.logo_dark;
+  logo = typeof logo === "object" && logo ? (logo.logo_dark || logo.logo_light || logo.logo || "") : logo;
   if (!logo) {
     mark.textContent = letters;
     return mark;
   }
+  if (darkAsset) mark.classList.add("dark-asset");
   const img = document.createElement("img");
   img.alt = "";
   img.loading = "lazy";
@@ -2224,13 +2238,20 @@ function drawSerie(root, page) {
   const tier = tierMark(allCards().filter((match) => String(match.serie_id) === String(page.id)));
   info.append(el("h2", null, page.name || "Турнир"));
   info.append(el("p", null, `${tier.text} · группы и сетка по данным турнира`));
-  head.append(operatorMark(page.name, page.logo, true), info);
+  head.append(operatorMark(page.name, page, true), info);
   const stack = el("div", "stack");
   if (!page.stages?.length) stack.append(el("p", "hint", "Этапы этого турнира ещё не опубликованы."));
   for (const stage of page.stages || []) {
     const block = el("section", "stage");
     block.append(el("h3", "stage-title", stageLabel(stage.name || "Этап")));
     if (stage.kind === "group" && stage.table?.length) block.append(groupTable(stage.table));
+    else if (stage.kind !== "bracket" && deriveGroupTables(page, stage).length) {
+      for (const group of deriveGroupTables(page, stage)) {
+        const groupBlock = el("section", "derived-group");
+        groupBlock.append(el("h4", null, group.name), groupTable(group.rows));
+        block.append(groupBlock);
+      }
+    }
     else if (stage.kind === "bracket" && stage.matches?.length) block.append(bracketGrid(stage.matches));
     else if (stage.matches?.length) {
       const list = el("div", "match-list");
@@ -2241,6 +2262,40 @@ function drawSerie(root, page) {
   }
   for (const node of [back, head, stack]) node.classList.add("rise-in");
   root.append(back, head, stack);
+}
+
+function deriveGroupTables(page, stage) {
+  const stageName = String(stage.name || "");
+  const groupToken = (value) => String(value || "").match(/(?:group|группа)\s*([a-zа-я0-9]+)/i)?.[1]?.toLowerCase() || "";
+  const expectedGroup = groupToken(stageName);
+  if (!expectedGroup) return [];
+  const matches = allCards().filter((match) => {
+    if (String(match.serie_id) !== String(page.id)) return false;
+    const currentGroup = groupToken(match.stage || "");
+    return currentGroup === expectedGroup;
+  });
+  if (!matches.length) return [];
+  const teams = new Map();
+  const ensure = (team) => {
+    const key = String(team.id || team.name || team.acronym || "");
+    if (!teams.has(key)) teams.set(key, {
+      rank: 0, wins: 0, losses: 0, map_wins: 0, map_losses: 0,
+      name: team.name || team.acronym || "TBD", acronym: team.acronym || "",
+      logo: team.logo_dark || team.logo_light || team.logo || "",
+    });
+    return teams.get(key);
+  };
+  for (const match of matches) {
+    const [left, right] = match.teams || [];
+    if (!left?.name || !right?.name) continue;
+    const a = ensure(left); const b = ensure(right);
+    if (match.status !== "finished" || left.score == null || right.score == null || left.score === right.score) continue;
+    if (left.score > right.score) { a.wins += 1; b.losses += 1; a.map_wins += Number(left.score); a.map_losses += Number(right.score); b.map_wins += Number(right.score); b.map_losses += Number(left.score); }
+    else { b.wins += 1; a.losses += 1; b.map_wins += Number(right.score); b.map_losses += Number(left.score); a.map_wins += Number(left.score); a.map_losses += Number(right.score); }
+  }
+  const rows = [...teams.values()].sort((a, b) => b.wins - a.wins || (b.map_wins - b.map_losses) - (a.map_wins - a.map_losses) || a.name.localeCompare(b.name));
+  rows.forEach((row, index) => { row.rank = index + 1; });
+  return [{ name: `Группа ${expectedGroup.toUpperCase()}`, rows }];
 }
 
 function groupTable(rows) {

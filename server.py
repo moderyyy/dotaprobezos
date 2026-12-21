@@ -88,7 +88,7 @@ def team_view(entry: dict | None, results: list) -> dict:
         "id": team_id,
         "name": name,
         "acronym": acronym,
-        "logo": light_logo or dark_logo,
+        "logo": dark_logo or light_logo,
         "logo_light": light_logo,
         "logo_dark": dark_logo,
         "score": score,
@@ -148,7 +148,9 @@ def normalize(match: dict) -> dict:
         "tournament": title,
         "stage": stage,
         "league": (league.get("name") or "").strip(),
-        "league_logo": league.get("image_url") or league_logo((league.get("name") or "").strip(), network=False),
+        "league_logo": league.get("dark_mode_image_url") or league.get("image_url") or league_logo((league.get("name") or "").strip(), network=False),
+        "league_logo_light": league.get("image_url") or "",
+        "league_logo_dark": league.get("dark_mode_image_url") or "",
         "serie_id": serie.get("id"),
         "tournament_id": tournament.get("id"),
         "map": map_number(match),
@@ -2247,7 +2249,9 @@ def standing_row(item: dict) -> dict:
         "map_losses": item.get("game_losses") or 0,
         "name": team.get("name") or "TBD",
         "acronym": team.get("acronym") or "",
-        "logo": team.get("image_url") or "",
+        "logo": team.get("dark_mode_image_url") or team.get("image_url") or "",
+        "logo_light": team.get("image_url") or "",
+        "logo_dark": team.get("dark_mode_image_url") or "",
     }
 
 
@@ -2309,7 +2313,9 @@ def serie_page(serie_id: int) -> dict | None:
     body = {
         "id": serie_id,
         "name": title,
-        "logo": league.get("image_url") or league_logo(league_name),
+        "logo": league.get("dark_mode_image_url") or league.get("image_url") or league_logo(league_name),
+        "logo_light": league.get("image_url") or "",
+        "logo_dark": league.get("dark_mode_image_url") or "",
         "stages": stages,
     }
     _series_pages[serie_id] = {"at": now, "body": body}
@@ -2322,6 +2328,8 @@ INK_HOSTS = {
     "cdn.steamusercontent.com",
     "cdn.cloudflare.steamstatic.com",
     "cdn-api.pandascore.co",
+    "cdn.pandascore.co",
+    "images.pandascore.co",
     "liquipedia.net",
     "www.liquipedia.net",
 }
@@ -2425,6 +2433,15 @@ def logo_is_dark(url: str) -> bool:
         return False
     if url in _ink_cache:
         return _ink_cache[url]
+    # PandaScore labels these assets by the background they were designed for.
+    # Its lightmode logo is normally dark artwork, so it needs inversion in this dark-only UI.
+    path = parsed.path.lower()
+    if "lightmode" in path:
+        _ink_cache[url] = True
+        return True
+    if "darkmode" in path:
+        _ink_cache[url] = False
+        return False
     request = urllib.request.Request(url, headers={"User-Agent": "dotaprobezos/0.1", "Accept": "image/png,image/*"})
     try:
         with urllib.request.urlopen(request, timeout=12, context=SSL_CONTEXT) as response:
@@ -2435,10 +2452,31 @@ def logo_is_dark(url: str) -> bool:
     stripped = data.lstrip()
     if stripped.startswith(b"<") and b"<svg" in stripped[:512].lower():
         svg = stripped.decode("utf-8", errors="ignore").lower()
-        colors = re.findall(r"(?:fill|stroke)\s*[:=]\s*[\"']?\s*(#[0-9a-f]{3,8}|black|white|currentcolor)", svg)
+        colors = re.findall(r"(?:fill|stroke)\s*[:=]\s*[\"']?\s*(#[0-9a-f]{3,8}|black|white|currentcolor|rgb\([^)]*\))", svg)
         colors = [color for color in colors if color not in {"none", "currentcolor"}]
-        light = any(color == "white" or color in {"#fff", "#ffffff", "#ffffffff"} for color in colors)
-        dark = not light
+        def color_is_dark(color: str) -> bool:
+            if color == "black":
+                return True
+            if color == "white":
+                return False
+            if color.startswith("rgb("):
+                channels = [int(value.strip()) for value in color[4:-1].split(",")[:3] if value.strip().isdigit()]
+            else:
+                value = color.removeprefix("#")[:6]
+                if len(value) == 3:
+                    value = "".join(character * 2 for character in value)
+                try:
+                    channels = [int(value[index : index + 2], 16) for index in (0, 2, 4)]
+                except ValueError:
+                    return False
+            if len(channels) != 3:
+                return False
+            red, green, blue = channels
+            luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+            saturation = max(channels) - min(channels)
+            return luma < 80 and saturation < 28
+        # A monochrome dark mark needs a light filter. Leave colorful artwork untouched.
+        dark = all(color_is_dark(color) for color in colors) if colors else True
     else:
         dark = png_is_dark(data) is True
     _ink_cache[url] = dark
