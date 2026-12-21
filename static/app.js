@@ -414,28 +414,10 @@ function featuredEvent() {
 function paintHero() {
   const title = document.querySelector("#heroTitle");
   const sub = document.querySelector("#heroSub");
-  const event = featuredEvent();
-  const listTitle = document.querySelector("#schedule h2");
   const dayRows = allCards().filter((match) => onDay(match, state.day));
   const liveNow = allCards().filter((match) => match.status === "running").length;
-  if (state.liveOnly) {
-    title.textContent = "Сейчас в эфире";
-    sub.textContent = liveNow ? `${liveNow} ${matchWord(liveNow)}` : "Сейчас матчей в эфире нет";
-    if (listTitle) listTitle.hidden = true;
-    return;
-  }
-  if (!event) {
-    title.textContent = "Матчи Dota 2";
-    sub.textContent = state.loaded
-      ? `${dayRows.length} ${matchWord(dayRows.length)} · ${allCards().filter((match) => match.status === "running").length} в эфире`
-      : "Загружаю матчи…";
-    if (listTitle) listTitle.hidden = true;
-    return;
-  }
-  if (listTitle) listTitle.hidden = false;
-  title.textContent = event.name;
-  const when = eventSpan(event.matches);
-  sub.textContent = when || `${dayRows.length} ${matchWord(dayRows.length)}`;
+  title.hidden = true;
+  sub.textContent = `${dayRows.length} ${matchWord(dayRows.length)} · ${liveNow} в эфире`;
 }
 
 function paintDates() {
@@ -2329,22 +2311,50 @@ function bracketGrid(matches) {
     }
     const ordered = [...columns.entries()].sort((a, b) => roundRank(a[0]) - roundRank(b[0]) || a[0].localeCompare(b[0]));
     const byId = new Map(matches.map((match) => [match.id, match]));
-    const grid = el("div", "bracket flow");
-    ordered.forEach(([name, list], index) => {
-      const column = el("div", "round-block");
-      const head = el("h4");
-      head.append(el("span", "round-index", String(index + 1)));
-      head.append(document.createTextNode(shortRound(name) || title));
-      column.append(head);
-      list.sort((a, b) => new Date(a.scheduled_at || 0) - new Date(b.scheduled_at || 0));
-      for (const match of list) column.append(bracketMatch(match, byId));
-      grid.append(column);
-      if (index < ordered.length - 1) grid.append(el("div", "flow-next", "дальше"));
+    const controls = el("div", "bracket-rounds");
+    const content = el("div", "bracket-round-content");
+    const rounds = ordered.map(([name, list], index) => ({ name, list, index }));
+    const active = rounds.find((round) => round.list.some((match) => match.status !== "finished")) || rounds.at(-1);
+    const showRound = (selected) => {
+      controls.querySelectorAll("button").forEach((button) => {
+        const on = button.dataset.round === String(selected.index);
+        button.classList.toggle("active", on);
+        button.setAttribute("aria-pressed", String(on));
+      });
+      content.replaceChildren();
+      const label = el("h4", "bracket-current-round", bracketRoundLabel(selected.name, selected.index, rounds.length));
+      const listEl = el("div", "match-list");
+      [...selected.list].sort((a, b) => new Date(a.scheduled_at || 0) - new Date(b.scheduled_at || 0))
+        .forEach((match) => listEl.append(bracketMatch(match, byId)));
+      content.append(label, listEl);
+    };
+    rounds.forEach((round) => {
+      const button = el("button", "bracket-round-button", bracketRoundLabel(round.name, round.index, rounds.length));
+      button.type = "button";
+      button.dataset.round = String(round.index);
+      button.addEventListener("click", () => showRound(round));
+      controls.append(button);
     });
-    section.append(grid);
+    section.append(controls, content);
+    if (active) showRound(active);
     board.append(section);
   }
   return board;
+}
+
+function bracketRoundLabel(name, index, total) {
+  const text = String(name || "");
+  const of = text.match(/round\s+of\s+(\d+)/i);
+  if (of) {
+    const count = Number(of[1]);
+    if ([4, 8, 16, 32, 64].includes(count)) return `1/${count} финала`;
+  }
+  const lower = text.toLowerCase();
+  if (lower.includes("grand final")) return "Гранд-финал";
+  if (lower.includes("quarter")) return "1/4 финала";
+  if (lower.includes("semi")) return "1/2 финала";
+  if (lower.includes("final")) return "Финал";
+  return shortRound(text) || `Раунд ${index + 1} из ${total}`;
 }
 
 const ATTRS = { str: "Сила", agi: "Ловкость", int: "Интеллект", all: "Универсал" };

@@ -300,13 +300,13 @@ a {
   color: var(--avatar-text);
 }
 .hero {
-  margin: 8px 0 4px;
+  margin: 2px 0 8px;
   border: 0;
   border-radius: 0;
   overflow: hidden;
   background: transparent;
   position: relative;
-  padding: 18px 0 0;
+  padding: 0;
   min-height: 0;
 }
 .eyebrow {
@@ -329,6 +329,8 @@ a {
   z-index: 1;
   margin: 0;
   color: var(--quiet);
+  font-size: 13px;
+  font-weight: 500;
 }
 .hero-meta {
   display: flex;
@@ -1605,7 +1607,8 @@ button.res {
 }
 @media (max-width: 620px) {
   .hero {
-    padding: 22px 20px;
+    margin: 4px 0 8px;
+    padding: 0;
   }
   .hero h1 {
     font-size: 22px;
@@ -1628,12 +1631,14 @@ button.res {
   grid-template-columns: 250px minmax(0, 1fr);
 }
 .crest {
+  box-sizing: border-box;
   overflow: hidden;
   padding: 4px;
   flex: 0 0 auto;
   flex-shrink: 0;
 }
 .crest img {
+  display: block;
   width: 100%;
   height: 100%;
   max-width: 100%;
@@ -1716,8 +1721,11 @@ img.ink-light {
   transform: scale(0.985);
 }
 .op-logo {
+  box-sizing: border-box;
+  flex: 0 0 40px;
   width: 40px;
   height: 40px;
+  overflow: hidden;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -1726,8 +1734,9 @@ img.ink-light {
   letter-spacing: 0;
 }
 .op-logo img {
-  width: 40px;
-  height: 40px;
+  display: block;
+  width: 100%;
+  height: 100%;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -1739,6 +1748,7 @@ img.ink-light {
   width: 56px;
   height: 56px;
 }
+.op-logo.large { flex-basis: 56px; }
 .serie-head {
   display: flex;
   align-items: center;
@@ -1875,6 +1885,30 @@ img.ink-light {
   text-transform: none;
   color: var(--text);
 }
+.bracket-rounds {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 2px 0 9px;
+  scrollbar-width: thin;
+}
+.bracket-round-button {
+  flex: 0 0 auto;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 12px;
+}
+.bracket-round-button.active {
+  border-color: var(--lime);
+  background: var(--lime);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.bracket-current-round { margin: 4px 0 8px; font-size: 14px; }
+.bracket-round-content { min-width: 0; }
 .round-index {
   width: 18px;
   height: 18px;
@@ -2689,7 +2723,10 @@ button.rank-row {
 .hist-league .crest {
   width: 28px;
   height: 28px;
+  max-width: 28px;
+  max-height: 28px;
   object-fit: contain;
+  object-position: center;
 }
 .hist-opp {
   display: flex;
