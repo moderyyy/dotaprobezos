@@ -627,6 +627,7 @@ function paintFilters() {
 
 function paintLiveData() {
   paintHero();
+  paintDates();
   paintFilters();
   paintCalendar();
   paintList();
@@ -2603,9 +2604,6 @@ function renderSearch(items) {
 document.querySelector("#search").addEventListener("click", () => {
   searchPanel.hidden = false;
   searchInput.focus();
-});
-document.querySelector("#themeToggle").addEventListener("click", () => {
-  setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 });
 const calendarToggle = document.querySelector("#calendarToggle");
 const calendarContent = document.querySelector("#calendarContent");

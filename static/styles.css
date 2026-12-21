@@ -223,18 +223,6 @@ a {
   width: 220px;
   text-align: left;
 }
-.theme-toggle {
-  width: 44px;
-  height: 44px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--raised);
-  color: var(--soft);
-}
-.theme-toggle svg,
 .calendar-toggle svg {
   width: 20px;
   height: 20px;
@@ -243,10 +231,6 @@ a {
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.theme-toggle:hover {
-  color: var(--lime);
-  border-color: var(--lime);
 }
 .calendar-toggle {
   display: none;
@@ -1388,9 +1372,6 @@ button.res {
     min-height: 44px;
     padding: 8px 12px;
     font-size: 14px;
-  }
-  .theme-toggle {
-    width: 44px;
   }
   .calendar-toggle {
     display: flex;
