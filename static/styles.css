@@ -1647,11 +1647,11 @@ button.res {
   display: block;
   width: auto;
   height: auto;
-  max-width: 100%;
-  max-height: 100%;
+  max-width: 86%;
+  max-height: 86%;
   object-fit: contain !important;
   object-position: center !important;
-  transform: scale(1.12);
+  transform: none;
 }
 .crest.has-logo {
   background: transparent;
@@ -1659,20 +1659,20 @@ button.res {
   padding: 0;
   box-shadow: none;
 }
-.crest.logo-square img { transform: scale(1.2); }
-.crest.logo-wide img { max-width: 100%; max-height: 76%; transform: scale(1.12); }
-.crest.logo-tall img { max-width: 76%; max-height: 100%; transform: scale(1.1); }
+.crest.logo-square img { max-width: 86%; max-height: 86%; }
+.crest.logo-wide img { max-width: 92%; max-height: 76%; }
+.crest.logo-tall img { max-width: 76%; max-height: 92%; }
 .op-logo img {
   width: auto !important;
   height: auto !important;
-  max-width: 100% !important;
-  max-height: 100% !important;
+  max-width: 86% !important;
+  max-height: 86% !important;
   object-fit: contain !important;
   object-position: center !important;
-  transform: scale(1.12);
+  transform: none;
 }
-.op-logo.logo-wide img { max-height: 76% !important; transform: scale(1.12); }
-.op-logo.logo-tall img { max-width: 76% !important; transform: scale(1.1); }
+.op-logo.logo-wide img { max-width: 92% !important; max-height: 76% !important; }
+.op-logo.logo-tall img { max-width: 76% !important; max-height: 92% !important; }
 img.ink-light {
   filter: invert(1);
 }
@@ -1746,7 +1746,7 @@ img.ink-light {
   flex: 0 0 40px;
   width: 40px;
   height: 40px;
-  overflow: hidden;
+  overflow: visible;
   display: grid;
   place-items: center;
   color: var(--muted);

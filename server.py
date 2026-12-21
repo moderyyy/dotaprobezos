@@ -2215,6 +2215,10 @@ def playoff_round(name: str) -> bool:
     return any(word in low for word in words)
 
 
+def group_tournament(name: str) -> bool:
+    return bool(re.search(r"\bgroup\s+[a-z0-9]+\b|\bгруппа\s+[a-zа-я0-9]+\b", name or "", re.I))
+
+
 def brief_match(match: dict) -> dict:
     results = match.get("results") or []
     opponents = list(match.get("opponents") or [])
@@ -2303,7 +2307,7 @@ def serie_page(serie_id: int) -> dict | None:
         stages.append(
             {
                 "name": tour.get("name") or "Этап",
-                "kind": "bracket" if matches and playoff else "group" if table else "matches",
+                "kind": "group" if group_tournament(tour.get("name") or "") else "bracket" if matches and playoff else "group" if table else "matches",
                 "begin": tour.get("begin_at") or "",
                 "matches": matches,
                 "table": table,
@@ -2342,6 +2346,8 @@ def png_is_dark(data: bytes) -> bool | None:
     position = 8
     width = height = depth = color = None
     chunks = []
+    palette = b""
+    transparency = b""
     while position + 8 <= len(data):
         length = struct.unpack(">I", data[position : position + 4])[0]
         kind = data[position + 4 : position + 8]
@@ -2354,11 +2360,15 @@ def png_is_dark(data: bytes) -> bool | None:
             width, height, depth, color = struct.unpack(">IIBB", chunk[:10])
         elif kind == b"IDAT":
             chunks.append(chunk)
+        elif kind == b"PLTE":
+            palette = chunk
+        elif kind == b"tRNS":
+            transparency = chunk
         elif kind == b"IEND":
             break
-    if not width or not height or depth != 8 or color not in (2, 6) or width > 1200 or height > 1200:
+    if not width or not height or depth != 8 or color not in (2, 3, 6) or (color == 3 and not palette) or width > 1200 or height > 1200:
         return None
-    channels = 4 if color == 6 else 3
+    channels = 1 if color == 3 else 4 if color == 6 else 3
     try:
         raw = zlib.decompress(b"".join(chunks))
     except zlib.error:
@@ -2405,11 +2415,18 @@ def png_is_dark(data: bytes) -> bool | None:
             continue
         for x in range(0, width, 2):
             pixel = row[x * channels : (x + 1) * channels]
-            alpha = pixel[3] if channels == 4 else 255
+            if color == 3:
+                palette_index = pixel[0]
+                if palette_index * 3 + 2 >= len(palette):
+                    continue
+                red, green, blue = palette[palette_index * 3 : palette_index * 3 + 3]
+                alpha = transparency[palette_index] if palette_index < len(transparency) else 255
+            else:
+                alpha = pixel[3] if channels == 4 else 255
+                red, green, blue = pixel[0], pixel[1], pixel[2]
             if alpha < 40:
                 continue
             opaque += 1
-            red, green, blue = pixel[0], pixel[1], pixel[2]
             pixel_luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue
             pixel_sat = max(red, green, blue) - min(red, green, blue)
             if pixel_luma < 72 and pixel_sat < 42:

@@ -220,7 +220,7 @@ function preferredLogo(team) {
 }
 
 const inkCache = new Map();
-const inkCacheVersion = "v4";
+const inkCacheVersion = "v6";
 const inkQueue = [];
 let inkActive = 0;
 
@@ -2246,11 +2246,22 @@ function drawSerie(root, page) {
     const block = el("section", "stage");
     block.append(el("h3", "stage-title", stageLabel(stage.name || "Этап")));
     if (stage.kind === "group" && stage.table?.length) block.append(groupTable(stage.table));
-    else if (stage.kind !== "bracket" && deriveGroupTables(page, stage).length) {
-      for (const group of deriveGroupTables(page, stage)) {
+    else if (stage.kind === "group") {
+      const rows = stage.table?.length ? stage.table : groupStandings(stage.matches || []);
+      if (rows.length) block.append(groupTable(rows));
+      else block.append(el("p", "hint", "Таблица группы появится после первых результатов."));
+    }
+    else if (stage.kind !== "bracket") {
+      const groups = deriveGroupTables(page, stage);
+      for (const group of groups) {
         const groupBlock = el("section", "derived-group");
         groupBlock.append(el("h4", null, group.name), groupTable(group.rows));
         block.append(groupBlock);
+      }
+      if (!groups.length && stage.matches?.length) {
+        const list = el("div", "match-list");
+        for (const match of stage.matches) list.append(bracketMatch(match));
+        block.append(list);
       }
     }
     else if (stage.kind === "bracket" && stage.matches?.length) block.append(bracketGrid(stage.matches));
@@ -2263,6 +2274,32 @@ function drawSerie(root, page) {
   }
   for (const node of [back, head, stack]) node.classList.add("rise-in");
   root.append(back, head, stack);
+}
+
+function groupStandings(matches) {
+  const teams = new Map();
+  const ensure = (team) => {
+    const key = String(team.id || team.name || team.acronym || "");
+    if (!teams.has(key)) teams.set(key, {
+      rank: 0, wins: 0, losses: 0, map_wins: 0, map_losses: 0,
+      name: team.name || team.acronym || "TBD", acronym: team.acronym || "",
+      logo: team.logo_dark || team.logo_light || team.logo || "",
+    });
+    return teams.get(key);
+  };
+  for (const match of matches) {
+    const [left, right] = match.teams || [];
+    if (!left?.name || !right?.name) continue;
+    const a = ensure(left); const b = ensure(right);
+    if (match.status !== "finished" || left.score == null || right.score == null || left.score === right.score) continue;
+    a.map_wins += Number(left.score); a.map_losses += Number(right.score);
+    b.map_wins += Number(right.score); b.map_losses += Number(left.score);
+    if (left.score > right.score) { a.wins += 1; b.losses += 1; }
+    else { b.wins += 1; a.losses += 1; }
+  }
+  const rows = [...teams.values()].sort((a, b) => b.wins - a.wins || (b.map_wins - b.map_losses) - (a.map_wins - a.map_losses) || a.name.localeCompare(b.name));
+  rows.forEach((row, index) => { row.rank = index + 1; });
+  return rows;
 }
 
 function deriveGroupTables(page, stage) {
