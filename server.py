@@ -2376,9 +2376,7 @@ def png_is_dark(data: bytes) -> bool | None:
 
     previous = bytearray(stride)
     cursor = 0
-    luma = 0.0
-    saturation = 0.0
-    count = 0
+    dark_pixels = 0
     opaque = 0
     for y in range(height):
         filter_type = raw[cursor]
@@ -2403,9 +2401,9 @@ def png_is_dark(data: bytes) -> bool | None:
         elif filter_type != 0:
             return None
         previous = row
-        if y % 3:
+        if y % 2:
             continue
-        for x in range(0, width, 3):
+        for x in range(0, width, 2):
             pixel = row[x * channels : (x + 1) * channels]
             alpha = pixel[3] if channels == 4 else 255
             if alpha < 40:
@@ -2414,16 +2412,11 @@ def png_is_dark(data: bytes) -> bool | None:
             red, green, blue = pixel[0], pixel[1], pixel[2]
             pixel_luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue
             pixel_sat = max(red, green, blue) - min(red, green, blue)
-            if pixel_luma < 22 and pixel_sat < 18:
-                continue
-            luma += pixel_luma
-            saturation += pixel_sat
-            count += 1
+            if pixel_luma < 72 and pixel_sat < 42:
+                dark_pixels += 1
     if opaque < 8:
         return None
-    if count < 8 or count * 12 < opaque:
-        return True
-    return luma / count < 48 and saturation / count < 28
+    return dark_pixels / opaque >= 0.58
 
 
 def logo_is_dark(url: str) -> bool:
@@ -2433,15 +2426,6 @@ def logo_is_dark(url: str) -> bool:
         return False
     if url in _ink_cache:
         return _ink_cache[url]
-    # PandaScore labels these assets by the background they were designed for.
-    # Its lightmode logo is normally dark artwork, so it needs inversion in this dark-only UI.
-    path = parsed.path.lower()
-    if "lightmode" in path:
-        _ink_cache[url] = True
-        return True
-    if "darkmode" in path:
-        _ink_cache[url] = False
-        return False
     request = urllib.request.Request(url, headers={"User-Agent": "dotaprobezos/0.1", "Accept": "image/png,image/*"})
     try:
         with urllib.request.urlopen(request, timeout=12, context=SSL_CONTEXT) as response:

@@ -220,7 +220,7 @@ function preferredLogo(team) {
 }
 
 const inkCache = new Map();
-const inkCacheVersion = "v2";
+const inkCacheVersion = "v4";
 const inkQueue = [];
 let inkActive = 0;
 
@@ -243,7 +243,6 @@ function pumpInk() {
         rememberInk(job.src, !!body.dark);
         if (body.dark) {
           job.img.classList.add("ink-light");
-          job.img.closest(".crest, .op-logo")?.classList.add("inked-dark");
         }
       })
       .catch(() => rememberInk(job.src, false))
@@ -260,7 +259,6 @@ function watchInk(img) {
   if (inkCache.has(src)) {
     if (inkCache.get(src)) {
       img.classList.add("ink-light");
-      img.closest(".crest, .op-logo")?.classList.add("inked-dark");
     }
     return;
   }
@@ -270,7 +268,6 @@ function watchInk(img) {
       rememberInk(src, saved === "1");
       if (saved === "1") {
         img.classList.add("ink-light");
-        img.closest(".crest, .op-logo")?.classList.add("inked-dark");
       }
       return;
     }
@@ -279,6 +276,13 @@ function watchInk(img) {
   }
   inkQueue.push({ src, img });
   pumpInk();
+}
+
+function fitLogo(img, frame) {
+  const ratio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  frame.classList.toggle("logo-wide", ratio > 1.28);
+  frame.classList.toggle("logo-tall", ratio < 0.76);
+  frame.classList.toggle("logo-square", ratio >= 0.76 && ratio <= 1.28);
 }
 
 function crest(team, size) {
@@ -291,7 +295,6 @@ function crest(team, size) {
     return node;
   }
   node.classList.add("has-logo");
-  if (team.logo_dark && src === team.logo_dark) node.classList.add("dark-asset");
   const img = document.createElement("img");
   img.alt = "";
   img.loading = "lazy";
@@ -302,9 +305,9 @@ function crest(team, size) {
     node.textContent = letters;
     img.remove();
   });
-  img.addEventListener("load", () => watchInk(img));
+  img.addEventListener("load", () => { fitLogo(img, node); watchInk(img); });
   node.append(img);
-  if (img.complete && img.naturalWidth) watchInk(img);
+  if (img.complete && img.naturalWidth) { fitLogo(img, node); watchInk(img); }
   return node;
 }
 
@@ -2062,13 +2065,11 @@ function tournamentGroups() {
 function operatorMark(name, logo, large) {
   const mark = el("span", `op-logo${large ? " large" : ""}`);
   const letters = markLetters(name);
-  const darkAsset = typeof logo === "object" && !!logo.logo_dark;
   logo = typeof logo === "object" && logo ? (logo.logo_dark || logo.logo_light || logo.logo || "") : logo;
   if (!logo) {
     mark.textContent = letters;
     return mark;
   }
-  if (darkAsset) mark.classList.add("dark-asset");
   const img = document.createElement("img");
   img.alt = "";
   img.loading = "lazy";
@@ -2078,9 +2079,9 @@ function operatorMark(name, logo, large) {
     img.remove();
     mark.textContent = letters;
   });
-  img.addEventListener("load", () => watchInk(img));
+  img.addEventListener("load", () => { fitLogo(img, mark); watchInk(img); });
   mark.append(img);
-  if (img.complete && img.naturalWidth) watchInk(img);
+  if (img.complete && img.naturalWidth) { fitLogo(img, mark); watchInk(img); }
   return mark;
 }
 
