@@ -911,11 +911,6 @@ function goldAdvantageChart(game) {
   const chart = el("section", "gold-chart");
   const heading = el("div", "gold-chart-head");
   heading.append(el("b", null, "Перевес по золоту"));
-  if (current != null) {
-    const side = current > 0 ? (live?.radiant?.name || "Свет") : current < 0 ? (live?.dire?.name || "Тьма") : "Равенство";
-    const lead = current === 0 ? "0" : `${current > 0 ? "+" : "−"}${gold(Math.abs(current))}`;
-    heading.append(el("strong", current > 0 ? "gold-lead radiant-lead" : current < 0 ? "gold-lead dire-lead" : "gold-lead", `${side} ${lead}`));
-  }
   chart.append(heading);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 500 226");
@@ -1010,11 +1005,10 @@ function buildingOverview(game) {
   const addPath = (d, cls) => { const path = document.createElementNS(svg.namespaceURI, "path"); path.setAttribute("d", d); path.setAttribute("class", cls); svg.append(path); };
   addPath("M0 0 H360 V360 H0 Z", "map-ground");
   addPath("M0 55 Q55 78 96 48 T185 64 T275 42 T360 60 V0 H0 Z M0 302 Q52 278 104 306 T204 291 T300 311 T360 292 V360 H0 Z", "map-forest");
-  addPath("M31 350 C60 311 79 266 111 235 S154 197 180 177 S219 152 240 122 S280 83 331 13", "map-river");
-  addPath("M39 324 C82 284 127 242 174 200 S258 125 320 53", "map-lane map-main");
-  addPath("M22 277 C87 262 126 237 176 200 S248 153 341 139", "map-lane");
-  addPath("M70 350 C85 300 108 253 174 200 S236 155 284 18", "map-lane");
-  addPath("M15 115 Q38 136 52 152 M304 220 Q330 235 348 260 M205 30 Q224 49 240 57 M118 312 Q135 330 147 347", "map-path");
+  addPath("M166 0 C145 52 207 79 184 128 S140 198 181 235 S222 302 194 360", "map-river");
+  addPath("M24 205 C104 164 203 124 337 48", "map-lane map-top");
+  addPath("M18 275 C115 232 224 171 344 100", "map-lane map-main");
+  addPath("M22 338 C123 290 235 220 348 151", "map-lane map-bottom");
   const addNode = (x, y, label, sideKey, state) => {
     const group = document.createElementNS(svg.namespaceURI, "g");
     group.setAttribute("class", `map-building ${sideKey}${state === false ? " destroyed" : state == null ? " unknown" : ""}`);
@@ -1027,12 +1021,12 @@ function buildingOverview(game) {
     const throneAlive = game.status === "running" ? true : game.winner ? side.name === game.winner : null;
     const radiant = key === "radiant";
     const lanes = radiant
-      ? [[[10,39,324],[9,73,292],[8,109,258]],[[7,27,277],[6,77,260],[5,128,232]],[[4,69,346],[3,90,294],[2,122,246]]]
-      : [[[10,321,53],[9,287,86],[8,252,120]],[[7,337,139],[6,285,151],[5,237,174]],[[4,284,24],[3,263,79],[2,232,137]]];
+      ? [[[10,35,199],[9,65,185],[8,96,171]],[[7,30,270],[6,65,254],[5,101,236]],[[4,31,333],[3,66,316],[2,102,297]]]
+      : [[[10,267,88],[9,300,69],[8,331,51]],[[7,278,139],[6,309,119],[5,338,102]],[[4,284,190],[3,316,170],[2,342,153]]];
     lanes.flat().forEach(([bit,x,y]) => addNode(x,y,"tower",key,Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null));
-    const barrackBits = radiant ? [[5,145,222],[4,153,214],[3,130,243],[2,138,235],[1,112,267],[0,120,259]] : [[5,214,177],[4,222,169],[3,239,154],[2,247,146],[1,265,129],[0,273,121]];
+    const barrackBits = radiant ? [[5,120,159],[4,128,154],[3,126,224],[2,134,219],[1,128,285],[0,136,280]] : [[5,232,109],[4,240,104],[3,249,153],[2,257,148],[1,258,205],[0,266,200]];
     for (const [bit,x,y] of barrackBits) addNode(x,y,"▪",key,Number.isInteger(side.barracks_state) ? Boolean(side.barracks_state & (1 << bit)) : null);
-    const base = radiant ? [[1,25,337],[0,34,328]] : [[1,335,26],[0,326,35]];
+    const base = radiant ? [[1,23,350],[0,34,341]] : [[1,350,28],[0,340,39]];
     base.forEach(([bit,x,y]) => addNode(x,y,"tower",key,Number.isInteger(side.tower_state) ? Boolean(side.tower_state & (1 << bit)) : null));
     addNode(radiant ? 20 : 340,radiant ? 348 : 14,"◆",key,throneAlive);
   }
